@@ -536,6 +536,11 @@ def build_vo2max_block(context, semantic):
     the exact 300 s effort behind the current one. Garmin's value is listed
     apart and never combined with the estimate. Missing values are None
     (JSON null), never NaN.
+
+    A tested VO2max (Clive, 2026-11-14) is listed apart in the same way: the
+    figure the athlete saved from a lab or field test in the Montis Endurance
+    Profile (MontisVo2max custom field on Ride). It never changes the estimate;
+    a view may show it first. null for an athlete without a test.
     """
 
     def number(value):
@@ -585,6 +590,11 @@ def build_vo2max_block(context, semantic):
             "value": number(ride_profile.get("vo2max_garmin")),
             "source": "Garmin (VO2MaxGarmin custom field, Ride)",
             "note": "Method unpublished",
+        },
+        "tested": {
+            "value": number(ride_profile.get("vo2max_tested")),
+            "source": "Lab or field test (MontisVo2max custom field, Ride)",
+            "note": "Saved by the athlete in the Montis Endurance Profile",
         },
         "interpretation": (
             "Estimate from your best 5 minutes in the last 12 weeks. "
@@ -2233,6 +2243,8 @@ def build_semantic_json(context):
             # Custom physiology
             # -----------------------------
             "vo2max_garmin": custom_fields.get("VO2MaxGarmin"),
+            # The athlete's own lab or field test figure, saved by the Montis Endurance Profile (Clive, 2026-11-14)
+            "vo2max_tested": custom_fields.get("MontisVo2max"),
             "lactate_mmol_l": custom_fields.get("HrtLndLt1"),
             "lactate_power": custom_fields.get("HrtLndLt1p"),
         }
