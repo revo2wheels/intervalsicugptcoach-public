@@ -2,6 +2,7 @@
 
 from audit_core.utils import debug
 from coaching_cheat_sheet import CHEAT_SHEET
+from audit_core.threshold_zones import z2_from_threshold_zones
 import numpy as np
 
 def compute_extended_metrics(context):
@@ -91,10 +92,51 @@ def compute_extended_metrics(context):
         debug(context, f"[Z2] ⚠️ Personalized Z2 inference failed → {e}")
 
     # ---------------------------------------------------------
+    # 🎯 Zones set from the athlete's thresholds (Montis Endurance Profile, 2026-11-14)
+    # When the Ride power zones sit on the thresholds kept in the sport's fields, the athlete's own
+    # Z2 (LT0 to the first threshold) is the personalised Z2, in place of the share of FTP inferred
+    # from the lactate value above, and the second threshold is the tested one, not FTP.
+    # Any other athlete keeps the block above exactly as it was (audit_core/threshold_zones.py).
+    # ---------------------------------------------------------
+    try:
+        z2_ftp = context.get("athleteProfile", {}).get("ftp") or context.get("ftp")
+        z2_athlete = context.get("athlete_raw") or context.get("athlete") or {}
+        z2_thresholds = z2_from_threshold_zones(z2_athlete, z2_ftp)
+        if z2_thresholds:
+            lac = context.get("lactate_summary", {}) or {}
+            if lac.get("samples"):
+                z2_thresholds["mean_lactate"] = lac.get("mean")
+                z2_thresholds["latest_lactate"] = lac.get("latest")
+                z2_thresholds["samples"] = lac.get("samples")
+            context["personalized_z2"] = z2_thresholds
+            second_w = z2_thresholds.get("second_threshold_w") or z2_ftp
+            context["power_lactate"] = {
+                "method": "thresholds",
+                "lt1_w": z2_thresholds["end_w"],                      # first threshold = top of Z2
+                "lt2_w": second_w,                                     # second threshold = top of Z4, FTP when the athlete has none
+                "lt2_source": "tested" if z2_thresholds.get("second_threshold_w") else "ftp",
+                "zones": {
+                    "z1": [0, z2_thresholds["start_w"]],              # recovery, below LT0
+                    "z2": [z2_thresholds["start_w"], z2_thresholds["end_w"]],
+                    "z3": [z2_thresholds["end_w"], second_w],
+                },
+                "source": "threshold_zones",
+            }
+            debug(
+                context,
+                f"[Z2] Zones set from thresholds → personalised Z2 "
+                f"{z2_thresholds['start_w']}-{z2_thresholds['end_w']}W "
+                f"({z2_thresholds['start_pct']:.0f}-{z2_thresholds['end_pct']:.0f}%), "
+                f"second threshold {second_w}W, LT0 estimated={z2_thresholds['lt0_estimated']}"
+            )
+    except Exception as e:
+        debug(context, f"[Z2] ⚠️ Threshold zones check failed → {e}")
+
+    # ---------------------------------------------------------
     # 🧪 Lactate-inferred Power Zones (LT1 / LT2 anchors)
     # ONLY if personalized_z2 exists
     # ---------------------------------------------------------
-    if "personalized_z2" in context:
+    if "personalized_z2" in context and context["personalized_z2"].get("method") != "thresholds":
         corr = context.get("lactate_summary", {}).get("corr_with_power")
         corr_threshold = CHEAT_SHEET["thresholds"]["Lactate"].get("corr_threshold", 0.6)
 
