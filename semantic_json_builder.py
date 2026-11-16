@@ -16,7 +16,7 @@ from audit_core.utils import debug, hidden_activities_in_period, hidden_source_n
 import numpy as np
 from math import isnan
 import pytz
-from audit_core.tier2_derived_metrics import classify_marker
+from audit_core.tier2_derived_metrics import classify_marker, build_zone_time
 from textwrap import dedent
 from questions_engine import detect_signals, select_question, generate_question, dominant_signal
 from audit_core.utils import set_time_context
@@ -1884,6 +1884,14 @@ def build_semantic_json(context):
     semantic["meta"]["render_mode"] = render_mode
     semantic["meta"]["window_days"] = window_days
     semantic["meta"]["period"] = f"{context['period']['start']} → {context['period']['end']}"
+    # 🧩 Time in zones (weekly): minutes per zone for the report window and each of its days
+    if report_type == "weekly" and context.get("_zone_time_days") is not None:
+        try:
+            zone_time = build_zone_time(context["_zone_time_days"], context["period"]["start"], context["period"]["end"])
+            if zone_time:
+                semantic["zone_time"] = zone_time
+        except Exception as e:
+            debug(context, f"[SEMANTIC] ⚠️ zone_time failed: {e}")
     # ---------------------------------------------------------
     # Fix header date_range (if not passed)
     # ---------------------------------------------------------

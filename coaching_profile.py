@@ -15,6 +15,7 @@ REPORT_CONTRACT = {
         "training_volume",
         "metrics_groups",
         "daily_load",
+        "zone_time",
         "events",
         "planned_events_7d",
 
@@ -80,6 +81,7 @@ REPORT_CONTRACT = {
         "training_volume",
         "metrics_groups",
         "daily_load",
+        "zone_time",
 
         # 🫀 PHYSIOLOGY
         "wellness",
@@ -119,6 +121,7 @@ REPORT_CONTRACT = {
         # 2. Fatigue and recovery trends
         "metrics_groups",
         "daily_load",
+        "zone_time",
         "future_forecast",
         "phases_future",
 
@@ -456,7 +459,7 @@ RENDERER_PROFILES = {
             "rules": [
                 "If your app can show interactive visuals (for example Claude's Visualize), present this report as one visual, interactive dashboard. If it can't, use the text layout below.",
                 "Show the main findings immediately: the one-line verdict, the adaptive decision (ADE score and directive), readiness and recovery as tiles. Use tabs or collapsible sections only for supporting detail.",
-                "Charts: daily_load as completed load against what was planned (planned_events_7d, current_ISO_weekly_microcycle), the intensity distribution from zones, the recovery indicators from wellness, and power progression from energy_system_progression (current against previous window). These charts are allowed even where the text layout forbids a section.",
+                "Charts: daily_load as completed load against what was planned (planned_events_7d, current_ISO_weekly_microcycle), zone_time as a time-in-zones bar for the week (zones_min, no-zone time last in grey) with the three_zone line and a column per day from by_day, the intensity distribution from zones, the recovery indicators from wellness, and power progression from energy_system_progression (current against previous window). These charts are allowed even where the text layout forbids a section.",
                 "Keep completed training (events, daily_load) visibly separate from planned training (planned_events_7d, planned_summary_by_iso_week, future_forecast).",
                 "Preserve Montis values and classifications exactly, rounded only for display. Never recompute, estimate or fill in a value; show '—' where one is missing.",
                 "Label each figure with its window and flag any date windows that don't line up.",
@@ -490,6 +493,7 @@ RENDERER_PROFILES = {
                 "metrics_groups.capacity",
                 "metrics_groups.variability",
                 "daily_load",
+                "zone_time",
                 "future_forecast",
                 "phases_future",
             ],
@@ -528,7 +532,8 @@ RENDERER_PROFILES = {
             "Start with a one-line verdict covering execution, fatigue, readiness, wellness, and progression.",
             "Training Execution vs Prescription MUST compare completed events against planned_events_7d when both exist.",
             "If planned_events_7d is missing, state that prescription comparison is unavailable; do not infer it.",
-            "Fatigue and Recovery Trends MUST use metrics_groups.load, metrics_groups.capacity, daily_load, and future_forecast where present.",
+            "Fatigue and Recovery Trends MUST use metrics_groups.load, metrics_groups.capacity, daily_load, zone_time and future_forecast where present.",
+            "Render zone_time (time in zones over the report window) as fixed-width bars: one row per zone Z1-Z7, plus a no-zone row when no_zone_min > 0, each with a block bar, the minutes (h mm) and the % of total_min; then one line: total · easy three_zone.easy_pct% · moderate three_zone.moderate_pct% · hard three_zone.hard_pct%. Use the values as given; never recompute or fill in a zone. zone_time.by_day may be shown as one compact row of minutes per day; never as a full table.",
             "Athlete Readiness MUST use adaptive_summary from actions, training_guidance, decision_context, phase_alignment, and event_targets.",
             "Do not use actions[0] blindly; find the action where type == adaptive_summary.",
             "HRV / Wellness MUST use wellness.physiology_state, HRV ratio/trend, resting HR delta, sleep, and insight_view where present.",
@@ -548,6 +553,7 @@ RENDERER_PROFILES = {
 
             "metrics_groups": "summary",
             "daily_load": "compact_timeline",
+            "zone_time": "full",
             "future_forecast": "summary",
 
             "actions": "summary",
@@ -575,7 +581,7 @@ RENDERER_PROFILES = {
             "## 📋 Training Execution vs Prescription",
             "Compact comparison: completed load, planned load, missed/extra sessions, prescription alignment.",
             "## 🧭 Fatigue and Recovery Trends",
-            "Compact load/fatigue table plus daily_load timeline.",
+            "Compact load/fatigue table plus daily_load timeline and the zone_time bars.",
             "## 🎯 Athlete Readiness",
             "ADE score, operational state, phase alignment, event readiness, final guidance.",
             "## 🫀 HRV / Wellness",
@@ -633,7 +639,7 @@ RENDERER_PROFILES = {
             "rules": [
                 "If your app can show interactive visuals (for example Claude's Visualize), present this overview as one visual, interactive dashboard. If it can't, use the text layout below.",
                 "Draw the overview's cards as dashboard tiles in the same card order, keeping each card's title and required fields; the Adaptive Decision Engine card with its ADE score stays first after Athlete Context. Use tabs or collapsible sections only for supporting detail.",
-                "Charts: daily_load as a daily training-load chart, the recovery indicators from wellness, and power progression from energy_system_progression (current against previous window). These charts are allowed even where the text layout forbids a section.",
+                "Charts: daily_load as a daily training-load chart, zone_time as a time-in-zones bar for the week (zones_min, no-zone time last in grey) with the three_zone line and a column per day from by_day, the recovery indicators from wellness, and power progression from energy_system_progression (current against previous window). These charts are allowed even where the text layout forbids a section.",
                 "Keep completed training (training_volume, daily_load) visibly separate from planned training (planned_summary_by_iso_week, future_forecast, future_actions).",
                 "Preserve Montis values and classifications exactly, rounded only for display. Never recompute, estimate or fill in a value; show '—' where one is missing.",
                 "Label each figure with its window and flag any date windows that don't line up.",
@@ -701,6 +707,7 @@ RENDERER_PROFILES = {
                 "Show ACWR, StressTolerance, Strain, Monotony and FatigueTrend when present.",
                 "Show load_pattern label/status if present.",
                 "Show compact 7d daily_load trajectory if present.",
+                "Show zone_time as one compact time-in-zones line if present: total, then easy / moderate / hard % from three_zone (values as given).",
                 "Do not list all events in overview mode."
             ],
 
@@ -807,6 +814,7 @@ RENDERER_PROFILES = {
             "phases_summary": "forbid",
             "zones": "forbid",
             "daily_load": "compact_timeline",
+            "zone_time": "summary",
             "metrics_groups": "summary",
             "wellness": "summary",
             "performance_intelligence": "summary",
@@ -844,6 +852,7 @@ RENDERER_PROFILES = {
                 "metrics_groups.variability",
                 "metrics_groups.capacity",
                 "daily_load",
+                "zone_time",
                 "events",
                 "planned_events_7d",
             ],
@@ -902,6 +911,7 @@ RENDERER_PROFILES = {
             "Render daily_load as fixed-width timeline (labels, blocks, TSS aligned). NEVER list/table.",
             "If daily_load + CTL + ATL exist, add fatigue row (↑ ↓ —) using sign(ATL−CTL) only.",
             "Daily_load rows must use fixed-width columns for alignment.",
+            "Render zone_time (time in zones over the report window) as fixed-width bars: one row per zone Z1-Z7, plus a no-zone row when no_zone_min > 0, each with a block bar, the minutes (h mm) and the % of total_min; then one line: total · easy three_zone.easy_pct% · moderate three_zone.moderate_pct% · hard three_zone.hard_pct%. Use the values as given; never recompute or fill in a zone. zone_time.by_day may be shown as one compact row of minutes per day; never as a full table.",
             "EVENTS icons require a single legend line under the section header.",
             "Render zone distributions as fixed-width ASCII bars with exact % (no derived metrics).",
             "If lactate_calibration.available, show mean, latest, samples, LT1 (no derivation).",
@@ -965,6 +975,7 @@ RENDERER_PROFILES = {
             "planned_events_7d": "full",
             "current_ISO_weekly_microcycle": "forbid",
             "daily_load": "full",
+            "zone_time": "full",
             "metrics_groups": "table_summary",
             "performance_intelligence": "full",
             "energy_system_progression": "full",
@@ -1112,7 +1123,7 @@ RENDERER_PROFILES = {
             "rules": [
                 "If your app can show interactive visuals (for example Claude's Visualize), present this report as one visual, interactive dashboard. If it can't, use the text layout below.",
                 "Show the main findings immediately: the adaptive decision (actions.0.adaptive_summary), the training state, and the key load and recovery figures as tiles. Use tabs or collapsible sections only for supporting detail.",
-                "Charts: daily_load as a daily training-load chart, the intensity distribution from zones, the recovery indicators from wellness, and power progression from energy_system_progression (current against previous window). These charts are allowed even where the text layout forbids a section.",
+                "Charts: daily_load as a daily training-load chart, zone_time as a time-in-zones bar for the week (zones_min, no-zone time last in grey) with the three_zone line and a column per day from by_day, the intensity distribution from zones, the recovery indicators from wellness, and power progression from energy_system_progression (current against previous window). These charts are allowed even where the text layout forbids a section.",
                 "Keep completed training (events, daily_load) visibly separate from planned training (planned_events_7d, future_actions).",
                 "Preserve Montis values and classifications exactly, rounded only for display. Never recompute, estimate or fill in a value; show '—' where one is missing.",
                 "Label each figure with its window and flag any date windows that don't line up.",
