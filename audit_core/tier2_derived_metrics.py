@@ -432,6 +432,111 @@ def seiler_distribution_type(z1, z2, z3):
     return "unique"
 
 
+def _whole_shares(values):
+    """Whole percentages that add up to 100 (largest remainder), or zeros when there is no time."""
+    total = sum(values)
+    if total <= 0:
+        return [0 for _ in values]
+    raw = [v / total * 100 for v in values]
+    floors = [int(r) for r in raw]
+    left = 100 - sum(floors)
+    order = sorted(range(len(raw)), key=lambda i: raw[i] - floors[i], reverse=True)
+    for i in order[:left]:
+        floors[i] += 1
+    return floors
+
+
+def collect_zone_time_days(df):
+    """
+    Seconds per zone per day, from each activity's Intervals.icu zone times: power zones where the
+    activity has power, HR zones otherwise (the combined-zones rule). Sweet Spot overlaps Z3/Z4 and
+    is left out. Activities with no zone time, and non-endurance activities (strength and similar),
+    add their moving time as no-zone seconds; they are never given a zone.
+    Returns {"YYYY-MM-DD": [z1..z7 seconds, no-zone seconds]}. Clive, 2026-11-16.
+    """
+    if df is None or getattr(df, "empty", True) or "start_date_local" not in df.columns:
+        return None
+    excluded = set(CHEAT_SHEET.get("sport_groups", {}).get("Excluded", []))
+
+    def zone_secs(row, prefix):
+        out = []
+        for z in range(1, 8):
+            v = pd.to_numeric(row.get(f"{prefix}_z{z}"), errors="coerce")
+            out.append(float(v) if v is not None and not pd.isna(v) and v > 0 else 0.0)
+        return out
+
+    days = {}
+    for _, row in df.iterrows():
+        date = str(row.get("start_date_local") or "")[:10]
+        if len(date) != 10:
+            continue
+        acc = days.setdefault(date, [0.0] * 8)
+        power = zone_secs(row, "power")
+        hr = zone_secs(row, "hr")
+        zones = None
+        if row.get("type") not in excluded:
+            zones = power if sum(power) > 0 else (hr if sum(hr) > 0 else None)
+        if zones:
+            for i in range(7):
+                acc[i] += zones[i]
+        else:
+            mt = pd.to_numeric(row.get("moving_time"), errors="coerce")
+            if mt is not None and not pd.isna(mt) and mt > 0:
+                acc[7] += float(mt)
+    return days
+
+
+def build_zone_time(days, start, end):
+    """
+    The weekly report's zone_time section: minutes per zone Z1-Z7 (and no-zone minutes) for the
+    window start..end and per day, every day of the window included. The 3-zone line is easy Z1-Z2,
+    moderate Z3, hard Z4-Z7 (the Plan Builder's split), as whole % of the minutes with a zone.
+    """
+    if days is None or not start or not end:
+        return None
+    start_s = pd.to_datetime(start).strftime("%Y-%m-%d")
+    end_s = pd.to_datetime(end).strftime("%Y-%m-%d")
+    window = [d.strftime("%Y-%m-%d") for d in pd.date_range(start_s, end_s, freq="D")]
+    if not window:
+        return None
+
+    mins = lambda s: int(round(s / 60.0))
+    week = [0.0] * 8
+    by_day = []
+    for date in window:
+        acc = days.get(date) or [0.0] * 8
+        for i in range(8):
+            week[i] += acc[i]
+        row = {"date": date}
+        for z in range(7):
+            row[f"z{z + 1}"] = mins(acc[z])
+        row["no_zone"] = mins(acc[7])
+        row["total"] = mins(sum(acc))
+        by_day.append(row)
+
+    easy, moderate, hard = _whole_shares([week[0] + week[1], week[2], sum(week[3:7])])
+    return {
+        "label": "Time in zones",
+        "window": {"start": start_s, "end": end_s},
+        "basis": (
+            "Minutes per zone from each activity's Intervals.icu zone times: power zones where the "
+            "activity has power, HR zones otherwise. no_zone = minutes with no zone data (strength, "
+            "activities without power or HR); never assigned a zone. Sweet Spot is not a separate zone here."
+        ),
+        "total_min": mins(sum(week)),
+        "zones_min": {f"z{z + 1}": mins(week[z]) for z in range(7)},
+        "no_zone_min": mins(week[7]),
+        "three_zone": {
+            "easy_pct": easy,
+            "moderate_pct": moderate,
+            "hard_pct": hard,
+            "zone_min": mins(sum(week[:7])),
+            "basis": "easy Z1-Z2, moderate Z3, hard Z4-Z7, as whole % of the minutes with a zone",
+        },
+        "by_day": by_day,
+    }
+
+
 def compute_derived_metrics(df_events, context):
     """
     Compute Tier-2 derived metrics from event-level load and intensity data.
@@ -697,6 +802,17 @@ def compute_derived_metrics(df_events, context):
     except Exception as e:
         stress_tolerance = None
         debug(context, f"[T2] StressTolerance fallback triggered: {e}")
+
+    # ---------------------------------------------------------
+    # 🧩 Time in zones (weekly): minutes per zone, week and per day. Read before the HR→Power
+    # scaling below, so HR zone minutes stay real minutes.
+    # ---------------------------------------------------------
+    try:
+        if str(context.get("report_type", "weekly")).lower() == "weekly":
+            context["_zone_time_days"] = collect_zone_time_days(df_events)
+            debug(context, f"[T2-ZONETIME] days={ {k: [round(x / 60) for x in v] for k, v in (context['_zone_time_days'] or {}).items()} }")
+    except Exception as e:
+        debug(context, f"[T2-ZONETIME] ⚠️ Failed: {e}")
 
     # ======================================================
     # 🩵 HR→Power Equivalence Normalization (optional scaling)
