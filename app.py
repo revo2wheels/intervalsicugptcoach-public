@@ -20,7 +20,6 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_
 
 from audit_core.report_controller import run_report
 from audit_core.utils import debug, hidden_activity_mask, hidden_activity_records, hidden_activities_in_period, hidden_activities_sentence
-from audit_core.utils import trim_wellness_rows, SEASON_WELLNESS_DAYS
 from audit_core.tier0_pre_audit import expand_zones
 from audit_core.utils import set_time_context
 from i18n.translator import normalise_lang, translate_semantic_graph
@@ -171,14 +170,7 @@ def normalize_prefetched_context(data):
         # Light / Full / Wellness
         df_light = safe_df(data.get("activities_light"))
         df_full  = safe_df(data.get("activities_full"))
-
-        # Season: the full wellness rows serve only the day load of hidden
-        # activities; everything else gets the usual 42-day window (Clive, 2026-11-23)
-        wellness_rows = data.get("wellness")
-        if data.get("range") == "season" and isinstance(wellness_rows, list):
-            context["wellness_rows_for_hidden_load"] = wellness_rows
-            wellness_rows = trim_wellness_rows(wellness_rows, SEASON_WELLNESS_DAYS)
-        df_well  = safe_df(wellness_rows)
+        df_well  = safe_df(data.get("wellness"))
 
         athlete = data.get("athlete") or {}
         calendar = data.get("calendar", {})
@@ -295,10 +287,6 @@ def normalize_prefetched_context(data):
             context["hidden_activities"] = hidden_activity_records(
                 pd.concat([df_light, df_full], ignore_index=True)
             )
-            # Which of them are in the full (7-day detailed) list too
-            full_hidden_ids = {a["id"] for a in hidden_activity_records(df_full)}
-            for a in context["hidden_activities"]:
-                a["in_full_list"] = a["id"] in full_hidden_ids
 
             # --- Remove stubs from LIGHT ---
             before_light = len(df_light)
