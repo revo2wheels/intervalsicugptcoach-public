@@ -8,7 +8,7 @@ Includes robust handling for missing zone or load columns.
 
 import numpy as np
 import pandas as pd
-from audit_core.utils import debug
+from audit_core.utils import debug, hidden_load_days
 
 from coaching_profile import COACH_PROFILE
 from coaching_heuristics import HEURISTICS
@@ -561,9 +561,11 @@ def compute_derived_metrics(df_events, context):
     debug(context, f"[T2] Columns available: {list(df_events.columns)}")
 
     # ✅ Prefer full dataset if available
+    from_full_list = False
     if "_df_scope_full" in context and isinstance(context["_df_scope_full"], pd.DataFrame):
         debug(context, f"[DERIVED] Using _df_scope_full (rows={len(context['_df_scope_full'])}, cols={len(context['_df_scope_full'].columns)})")
         df_events = context["_df_scope_full"].copy()
+        from_full_list = True
 
     # --- 🩵 HRV Normalisation (Tier-2 context enrichment) ---
     df_well = context.get("df_wellness")
@@ -606,6 +608,19 @@ def compute_derived_metrics(df_events, context):
     )
     df_daily["date"] = pd.to_datetime(df_daily["date"])
     df_daily = df_daily.sort_values("date")
+
+    # 🙈 The day load of hidden activities (stub rows of the same full list) counts too
+    if from_full_list:
+        for day, load in hidden_load_days(context, full_list=True).items():
+            mask = df_daily["date"] == day
+            if mask.any():
+                current = df_daily.loc[mask, "icu_training_load"].iloc[0]
+                df_daily.loc[mask, "icu_training_load"] = (0 if pd.isna(current) else current) + load
+            else:
+                df_daily = pd.concat(
+                    [df_daily, pd.DataFrame({"date": [day], "icu_training_load": [float(load)]})],
+                    ignore_index=True,
+                ).sort_values("date")
 
     debug(context, f"[T2] Daily aggregated load (rows={len(df_daily)}):")
     debug(context, f"[T2] {df_daily.tail(7).to_string(index=False)}")
@@ -736,6 +751,11 @@ def compute_derived_metrics(df_events, context):
                 .sum()
                 .sort_index()
             )
+
+            # 🙈 The day load of hidden activities (stub rows of the light list) counts too
+            hidden = hidden_load_days(context, start=daily.index.min()) if not daily.empty else {}
+            if hidden:
+                daily = daily.add(pd.Series(hidden, dtype=float), fill_value=0).sort_index()
 
             full_range = pd.date_range(daily.index.min(), daily.index.max(), freq="D")
             load_series = daily.reindex(full_range, fill_value=0).astype(float)

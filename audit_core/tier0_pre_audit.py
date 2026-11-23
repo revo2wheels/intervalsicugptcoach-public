@@ -1304,6 +1304,12 @@ def run_tier0_pre_audit(start: str, end: str, context: dict):
         df_activities = df_full.copy()
         context["df_master"] = df_activities.copy()
 
+        # Stub activities dated inside this full window are in the full list too
+        full_first = pd.to_datetime(full_oldest).strftime("%Y-%m-%d")
+        full_last = pd.to_datetime(full_newest).strftime("%Y-%m-%d")
+        for a in context.get("hidden_activities") or []:
+            a.setdefault("in_full_list", full_first <= a["start_date_local"][:10] <= full_last)
+
         debug(context, f"[T0-FETCH] Full 7-day fetch complete: {len(df_activities)} activities.")
     else:
         df_activities = context["df_master"].copy()

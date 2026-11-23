@@ -13,7 +13,7 @@ from audit_core.errors import AuditHalt
 from audit_core.utils import validate_dataset_integrity, validate_wellness_alignment
 from coaching_cheat_sheet import CHEAT_SHEET
 from audit_core.utils import set_time_context
-from audit_core.utils import hidden_activities_in_period, hidden_activities_sentence
+from audit_core.utils import hidden_activities_in_period, hidden_activities_sentence, hidden_load_days
 
 # ======================================================
 # 🧩 SPORT GROUP RESOLUTION (CHEAT_SHEET AUTHORITATIVE)
@@ -811,27 +811,34 @@ def run_tier1_controller(df_master, wellness, context):
 
         if t1_hours <= 0 or t1_tss <= 0:
             period = context.get("period") or {}
+            week_start = period.get("start") or context.get("start") or context.get("window_start")
+            week_end = period.get("end") or context.get("end") or context.get("window_end")
             hidden_note = hidden_activities_sentence(
-                hidden_activities_in_period(
-                    context,
-                    period.get("start") or context.get("start"),
-                    period.get("end") or context.get("end"),
-                ),
+                hidden_activities_in_period(context, week_start, week_end),
                 "this week",
             )
+            hidden_load = sum(hidden_load_days(context, week_start, week_end).values()) if week_start and week_end else 0
 
-            warn_msg = (
-                "No training load was recorded for this week, so the weekly report can't be built.\n"
-                + (f"{hidden_note}\n\n" if hidden_note else "")
-                + "This often occurs if recent activities have no Training Load (TSS) or HR zone data.\n"
-                "If you're using a smartwatch such as Amazfit that only records HR, "
-                "Intervals.icu may not compute load metrics.\n\n"
-                "👉 Please check:\n"
-                " • At least one activity in the past 7 days has valid TSS or HR-based load\n"
-                " • Your FTP and HR zones are set in Intervals.icu → Athlete → Settings → Zones\n"
-                " • Try ‘Re-analyze’ or ‘Estimate load from HR’ on recent activities\n\n"
-                "Then re-run the report."
-            )
+            if hidden_load > 0:
+                # Intervals.icu counted load, on activities Montis can't see
+                warn_msg = (
+                    f"Intervals.icu counted {hidden_load} training load this week, from activities "
+                    "Montis can't see, so the weekly report can't be built.\n"
+                    + (f"{hidden_note}\n" if hidden_note else "")
+                )
+            else:
+                warn_msg = (
+                    "No training load was recorded for this week, so the weekly report can't be built.\n"
+                    + (f"{hidden_note}\n\n" if hidden_note else "")
+                    + "This often occurs if recent activities have no Training Load (TSS) or HR zone data.\n"
+                    "If you're using a smartwatch such as Amazfit that only records HR, "
+                    "Intervals.icu may not compute load metrics.\n\n"
+                    "👉 Please check:\n"
+                    " • At least one activity in the past 7 days has valid TSS or HR-based load\n"
+                    " • Your FTP and HR zones are set in Intervals.icu → Athlete → Settings → Zones\n"
+                    " • Try ‘Re-analyze’ or ‘Estimate load from HR’ on recent activities\n\n"
+                    "Then re-run the report."
+                )
 
             context["tier1_warning"] = warn_msg
             debug(context, f"[T1-WARN] {warn_msg}")
@@ -1107,6 +1114,14 @@ def run_tier1_controller(df_master, wellness, context):
         else:
             debug(context, "[T1-REST] ❌ No valid load column found (icu_training_load/TSS).")
             daily_load = pd.Series(0, index=date_range)
+
+        # 🙈 The day load of hidden activities (stub rows) counts too
+        if len(date_range):
+            for day, load in hidden_load_days(
+                context, date_range[0], date_range[-1],
+                full_list=report_type not in ("wellness", "season", "summary"),
+            ).items():
+                daily_load.loc[day] = (0 if pd.isna(daily_load.loc[day]) else daily_load.loc[day]) + load
 
         debug(context, f"[T1-REST] Daily load sample (last 7 days): {daily_load.tail(7).to_dict()}")
 
