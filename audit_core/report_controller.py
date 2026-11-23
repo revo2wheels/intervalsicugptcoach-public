@@ -14,7 +14,7 @@ import pandas as pd
 from datetime import timedelta, datetime, date
 from audit_core.errors import AuditHalt
 
-from audit_core.utils import debug, set_time_context 
+from audit_core.utils import debug, set_time_context, compute_hidden_day_loads
 
 from audit_core.tier0_pre_audit import run_tier0_pre_audit
 from audit_core.tier1_controller import run_tier1_controller
@@ -518,6 +518,21 @@ def run_report(
     else:
         context["_df_light_90d"] = pd.DataFrame()
         debug(context, "[LOCK-WARN] No valid 90d dataset → empty fallback")
+
+    # 🙈 Load of hidden (stub) activities per day, from Intervals.icu's day load.
+    # Read from the rows as they arrived (Tier-1 renames the wellness load columns);
+    # for a season report, the full rows before its 42-day trim (app.py normalize).
+    pre = context.get("prefetched") or {}
+    full_wellness = context.get("wellness_rows_for_hidden_load")
+    context["hidden_day_loads"] = compute_hidden_day_loads(
+        full_wellness if isinstance(full_wellness, list) and full_wellness
+        else pre["wellness"] if isinstance(pre.get("wellness"), list) and pre["wellness"]
+        else context.get("wellness", wellness),
+        pre["light"] if isinstance(pre.get("light"), list) and pre["light"] else context["_df_light_90d"],
+        context.get("hidden_activities"),
+    )
+    if context["hidden_day_loads"]:
+        debug(context, f"[HIDDEN-LOAD] Day load of hidden activities from wellness: {context['hidden_day_loads']}")
 
     # --- Preserve existing full fetch if prefetch already covered it ---
     if context.get("prefetch_done") and context.get("snapshot_7d_json"):
