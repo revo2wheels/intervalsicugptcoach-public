@@ -6,7 +6,7 @@ Derived directly from legacy v15.4 inline logic.
 import numpy as np
 import pandas as pd
 from datetime import datetime, timedelta
-from audit_core.utils import debug, hidden_load_days
+from audit_core.utils import debug
 from coaching_cheat_sheet import CHEAT_SHEET
 from coaching_profile import COACH_PROFILE
 
@@ -127,22 +127,6 @@ def detect_phases(context, events):
         context["phases"] = [{"phase": "No Data", "start": None, "end": None, "delta": 0.0}]
         return context
 
-    # 🙈 The day load of hidden activities (stub rows) counts in its week.
-    # Only weeks with a visible activity: a week needs one for its CTL/ATL here.
-    hidden_by_week = {}
-    for day, load in hidden_load_days(context, start=df["date"].min()).items():
-        week = day.to_period("W").start_time
-        hidden_by_week[week] = hidden_by_week.get(week, 0) + load
-
-    def _add_hidden_load(weeks):
-        for week, load in hidden_by_week.items():
-            mask = weeks["week_start"] == week
-            if mask.any():
-                weeks.loc[mask, "tss"] = weeks.loc[mask, "tss"] + load
-        return weeks
-
-    df_week = _add_hidden_load(df_week)
-
     # --- Compute Banister model metrics -----------------------------------
     # --- Use Intervals CTL/ATL (NOT reconstructed) ------------------------
     if "icu_ctl" in df.columns and "icu_atl" in df.columns:
@@ -157,7 +141,6 @@ def detect_phases(context, events):
             .reset_index()
             .rename(columns={"icu_training_load": "tss"})
         )
-        df_week = _add_hidden_load(df_week)
 
         df_week["ctl"] = df_week["icu_ctl"]
         df_week["atl"] = df_week["icu_atl"]

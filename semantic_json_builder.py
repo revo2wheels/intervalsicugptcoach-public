@@ -12,7 +12,7 @@ import pandas as pd
 from math import isnan
 from coaching_cheat_sheet import CHEAT_SHEET
 from coaching_profile import COACH_PROFILE, REPORT_HEADERS, REPORT_RESOLUTION, REPORT_CONTRACT, PRUNE_RULES
-from audit_core.utils import debug, hidden_activities_in_period, hidden_source_name, hidden_load_days, HIDDEN_LOAD_NOTE
+from audit_core.utils import debug, hidden_activities_in_period, hidden_source_name
 import numpy as np
 from math import isnan
 import pytz
@@ -2052,14 +2052,6 @@ def build_semantic_json(context):
             "distance_km": handle_missing_data(context.get("totalDistance"), 0),
         }
 
-        # 🙈 The day load of hidden activities (stub rows) in the period counts too
-        if report_type in ("weekly", "data_quality"):
-            period = context.get("period") or {}
-            hidden_tss = sum(hidden_load_days(context, period.get("start"), period.get("end")).values()) \
-                if period.get("start") and period.get("end") else 0
-            if hidden_tss > 0:
-                semantic["training_volume"]["tss"] += hidden_tss
-
     # ---------------------------------------------------------
     # AUTHORITATIVE Tier-2 metric injection
     # ---------------------------------------------------------
@@ -2745,23 +2737,6 @@ def build_semantic_json(context):
                 })
                 .sort_values("year_week")
             )
-
-            # 🙈 The day load of hidden activities (stub rows) counts in its week.
-            # Their time and distance are unknown: the week keeps its visible figures.
-            hidden = hidden_load_days(context, start=df_src["start_date_local"].min()) if not df_src.empty else {}
-            if hidden:
-                for day, load in hidden.items():
-                    day_iso = day.isocalendar()
-                    week_label = f"{day_iso[0]}-W{day_iso[1]}"
-                    mask = df_week["year_week"] == week_label
-                    if mask.any():
-                        df_week.loc[mask, "icu_training_load"] += load
-                    else:
-                        df_week = pd.concat([df_week, pd.DataFrame([{
-                            "year_week": week_label, "distance": 0.0,
-                            "moving_time": 0.0, "icu_training_load": float(load),
-                        }])], ignore_index=True)
-                df_week = df_week.sort_values("year_week")
 
             # 🔍 Post-aggregation sanity check
             debug(
@@ -4527,9 +4502,6 @@ def build_semantic_json(context):
                             ).fillna(0).sum()
                         )
 
-                        # 🙈 The day load of hidden activities (stub rows of the full list) counts too
-                        completed += sum(hidden_load_days(context, monday, sunday, full_list=True).values())
-
                         current_ISO_weekly_microcycle["completed_tss"] = round(completed, 1)
 
 
@@ -6221,12 +6193,6 @@ def build_semantic_json(context):
         hidden = hidden_activities_in_period(context, period.get("start"), period.get("end"))
 
         if hidden:
-            # The day's hidden load goes on the placeholder only when it is the day's one stub
-            day_loads = {d.strftime("%Y-%m-%d"): v for d, v in hidden_load_days(context).items()}
-            stubs_per_day = {}
-            for a in context.get("hidden_activities") or []:
-                stubs_per_day[a["start_date_local"][:10]] = stubs_per_day.get(a["start_date_local"][:10], 0) + 1
-
             placeholders = []
             for a in hidden:
                 source = hidden_source_name(a["source"])
@@ -6242,9 +6208,6 @@ def build_semantic_json(context):
                     "tss": None,
                     "flags": ["not_visible_via_api"],
                 }
-                day = a["start_date_local"][:10]
-                if day in day_loads and stubs_per_day.get(day) == 1:
-                    ev["load_counted_by_intervals_icu"] = day_loads[day]
                 if a["source"].upper() == "STRAVA":
                     ev["source_link"] = f"https://www.strava.com/activities/{a['id']}"
                 placeholders.append(ev)
@@ -6264,11 +6227,6 @@ def build_semantic_json(context):
             meta_events["not_visible_count"] = len(placeholders)
 
             debug(context, f"[SEMANTIC] EVENTS: {len(placeholders)} activities not visible via the API listed")
-
-    # 🙈 Say once where the load of hidden activities in the figures comes from
-    period = context.get("period") or {}
-    if period.get("start") and period.get("end") and hidden_load_days(context, period["start"], period["end"]):
-        semantic["meta"]["not_visible_load_note"] = HIDDEN_LOAD_NOTE
 
     semantic = apply_report_type_contract(semantic)
     semantic["summary"] = summary
