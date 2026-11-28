@@ -8,11 +8,18 @@ class AuditHalt(Exception):
     - info  → graceful early return, shown the same way
     """
 
-    def __init__(self, message, code="DATA_INTEGRITY", severity="soft"):
+    # Extra answer fields a halt may carry (NO_TRAINING_LOAD: report_built, period, reason,
+    # what_you_can_do, note_for_assistant), placed in the mock's order. A halt without
+    # details answers exactly as before.
+    DETAIL_ORDER_BEFORE_MESSAGE = ("period", "reason")
+    DETAIL_ORDER_AFTER_MESSAGE = ("what_you_can_do", "note_for_assistant")
+
+    def __init__(self, message, code="DATA_INTEGRITY", severity="soft", details=None):
         super().__init__(message)
         self.message = message
         self.code = code
         self.severity = severity
+        self.details = dict(details or {})
 
     def to_dict(self):
         if self.severity in ("info", "soft"):
@@ -28,6 +35,8 @@ class AuditHalt(Exception):
     def to_ok_dict(self, report_type=None):
         """ used for info and soft halts: the app shows message on its insufficient_data card"""
         message = self._friendly_message()
+        if self.details:
+            return self._ok_dict_with_details(message, report_type)
         return {
             "status": "ok",
             "error_type": self.code,
@@ -44,6 +53,33 @@ class AuditHalt(Exception):
             "compliance": {},
             "logs": ""
         }
+
+    def _ok_dict_with_details(self, message, report_type):
+        """to_ok_dict's answer with the halt's details; every field of the plain answer is kept."""
+        d = self.details
+        out = {"status": "ok"}
+        if "report_built" in d:
+            out["report_built"] = d["report_built"]
+        out["error_type"] = self.code
+        out["severity"] = self.severity
+        out["report_type"] = report_type
+        for key in self.DETAIL_ORDER_BEFORE_MESSAGE:
+            if key in d:
+                out[key] = d[key]
+        out["message"] = message
+        for key in self.DETAIL_ORDER_AFTER_MESSAGE:
+            if key in d:
+                out[key] = d[key]
+        out["output_format"] = "semantic_json"
+        out["semantic_graph"] = {
+            "meta": {
+                "note": "insufficient_data",
+                "message": message
+            }
+        }
+        out["compliance"] = {}
+        out["logs"] = ""
+        return out
 
     def _friendly_message(self):
         if "snapshot source empty" in self.message.lower():

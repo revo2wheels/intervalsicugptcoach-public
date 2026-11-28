@@ -133,6 +133,114 @@ def hidden_activities_sentence(hidden, when):
     )
 
 
+# ------------------------------------------------------------
+# 🛑 Weekly report not built: no training load (NO_TRAINING_LOAD)
+# ------------------------------------------------------------
+# The halt answer says what the week holds, from the counts the engine has at the halt,
+# so the app, ChatGPT and Claude can say why the report was not built. A count that
+# can't be known is left out, never written as 0.
+
+NO_TRAINING_LOAD_NOTE_FOR_ASSISTANT = (
+    "The weekly report was not built. Say so plainly, with the reason above. "
+    "Do not estimate load or build a report from other figures."
+)
+
+NO_TRAINING_LOAD_ASK_AGAIN = "Then ask for the weekly report again."
+
+
+def _count_activities(n):
+    return "1 activity" if n == 1 else f"{n} activities"
+
+
+def no_training_load_answer(period, hidden, visible_events, load_known=True):
+    """
+    The NO_TRAINING_LOAD halt's short message and its extra answer fields.
+
+    period          {"start", "end"} of the report's week, or None when the engine has none
+    hidden          stub activities in that week (hidden_activities_in_period), used only with a period
+    visible_events  the week's activities Montis can see (Tier-1 snapshot rows)
+    load_known      False when the snapshot had no icu_training_load column at all
+
+    Returns (message, details). message is None when the counts can't give the short
+    message (the caller keeps its own); details holds report_built, period, reason,
+    what_you_can_do and note_for_assistant.
+    """
+    start = str((period or {}).get("start") or "")[:10]
+    end = str((period or {}).get("end") or "")[:10]
+    has_period = bool(start and end)
+
+    visible = int(len(visible_events)) if visible_events is not None else None
+
+    with_load = None
+    if load_known and visible is not None:
+        loads = pd.to_numeric(visible_events["icu_training_load"], errors="coerce") \
+            if visible and "icu_training_load" in visible_events.columns else pd.Series(dtype="float64")
+        with_load = int((loads.fillna(0) > 0).sum())
+
+    reason = {}
+    names = []
+    if has_period:
+        hidden = list(hidden or [])
+        names = sorted({hidden_source_name(a.get("source")) for a in hidden if a.get("source")})
+        if visible is not None:
+            reason["activities_in_period"] = visible + len(hidden)
+        reason["hidden_activities"] = len(hidden)
+        # Only the source names the data gives; left out when hidden activities name none
+        if names or not hidden:
+            reason["hidden_sources"] = names
+    if visible is not None:
+        reason["visible_activities"] = visible
+    if with_load is not None:
+        reason["visible_with_training_load"] = with_load
+
+    details = {"report_built": False}
+    if has_period:
+        details["period"] = {"start": start, "end": end}
+    details["reason"] = reason
+
+    # The short message needs every count, at least one activity Montis can see,
+    # and none of them with a load (the halt can also come from zero hours)
+    message = None
+    what = None
+    hidden_n = reason.get("hidden_activities")
+    if (
+        has_period
+        and visible
+        and with_load == 0
+        and "hidden_sources" in reason
+        and "activities_in_period" in reason
+    ):
+        total = reason["activities_in_period"]
+        if hidden_n:
+            those, them = ("it", "it") if hidden_n == 1 else ("those", "them")
+            message = (
+                f"This week has {_count_activities(total)}. "
+                f"{hidden_n} came from {' and '.join(names)}: Intervals.icu cannot share {those} "
+                f"with other apps, so Montis cannot see {them}. "
+                f"The {visible} Montis can see {'has' if visible == 1 else 'have'} no training load."
+            )
+            what = [
+                "Connect your watch or bike computer directly to Intervals.icu, or upload the FIT files there.",
+                NO_TRAINING_LOAD_ASK_AGAIN,
+            ]
+        else:
+            none = "It has no" if total == 1 else "None has a"
+            message = (
+                f"This week has {_count_activities(total)}. "
+                f"{none} training load in Intervals.icu."
+            )
+            what = [
+                "Check that your FTP or heart rate zones are set in Intervals.icu.",
+                NO_TRAINING_LOAD_ASK_AGAIN,
+            ]
+
+    if what:
+        details["what_you_can_do"] = what
+    details["note_for_assistant"] = NO_TRAINING_LOAD_NOTE_FOR_ASSISTANT
+
+    return message, details
+
+
 
 # ------------------------------------------------------------
 # 🔎 Debug Logger (Auto-suppressed in Production)
