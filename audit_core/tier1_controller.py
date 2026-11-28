@@ -13,7 +13,7 @@ from audit_core.errors import AuditHalt
 from audit_core.utils import validate_dataset_integrity, validate_wellness_alignment
 from coaching_cheat_sheet import CHEAT_SHEET
 from audit_core.utils import set_time_context
-from audit_core.utils import hidden_activities_in_period, hidden_activities_sentence
+from audit_core.utils import hidden_activities_in_period, hidden_activities_sentence, no_training_load_answer
 
 # ======================================================
 # 🧩 SPORT GROUP RESOLUTION (CHEAT_SHEET AUTHORITATIVE)
@@ -811,16 +811,26 @@ def run_tier1_controller(df_master, wellness, context):
 
         if t1_hours <= 0 or t1_tss <= 0:
             period = context.get("period") or {}
-            hidden_note = hidden_activities_sentence(
-                hidden_activities_in_period(
-                    context,
-                    period.get("start") or context.get("start"),
-                    period.get("end") or context.get("end"),
-                ),
-                "this week",
+            halt_period = {
+                "start": period.get("start") or context.get("start"),
+                "end": period.get("end") or context.get("end"),
+            }
+            hidden_in_week = hidden_activities_in_period(
+                context, halt_period["start"], halt_period["end"]
+            )
+            hidden_note = hidden_activities_sentence(hidden_in_week, "this week")
+
+            # The short answer from the week's counts (Montis can see visible_events; the
+            # hidden ones are the stubs Intervals.icu can't share). A load column the
+            # snapshot never had is unknown, not 0.
+            short_msg, halt_details = no_training_load_answer(
+                halt_period,
+                hidden_in_week,
+                visible_events,
+                load_known="icu_training_load" not in missing,
             )
 
-            warn_msg = (
+            warn_msg = short_msg or (
                 "No training load was recorded for this week, so the weekly report can't be built.\n"
                 + (f"{hidden_note}\n\n" if hidden_note else "")
                 + "This often occurs if recent activities have no Training Load (TSS) or HR zone data.\n"
@@ -837,7 +847,14 @@ def run_tier1_controller(df_master, wellness, context):
             debug(context, f"[T1-WARN] {warn_msg}")
 
             # The halt message reaches the user, so carry the fix-it guidance
-            raise AuditHalt(warn_msg, code="NO_TRAINING_LOAD")
+            # The new fields go out only with the short message. When the counts can't give
+            # it (a count unknown, no week dates, a visible activity that does have load),
+            # the answer is exactly as before, so nothing reads half a reason.
+            raise AuditHalt(
+                warn_msg,
+                code="NO_TRAINING_LOAD",
+                details=halt_details if short_msg else None,
+            )
 
     # ✅ Summary does NOT gate on 7-day totals
 
