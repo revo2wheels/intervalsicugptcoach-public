@@ -37,7 +37,7 @@ logger = logging.getLogger("app")
 print("[BOOT] Starting Montis.icu GPT Coach Railway API")
 icuoauth = os.getenv("ICU_OAUTH")
 if icuoauth:
-    print("[BOOT-WARN] Variable ICU_OAUTH detected:", icuoauth[:10], "...")
+    print("[BOOT-WARN] Variable ICU_OAUTH detected")
 else:
     print("[BOOT] ICU_OAUTH relying on passed ICU_OAUTH")
 

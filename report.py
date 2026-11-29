@@ -586,7 +586,7 @@ def fetch_worker_prefetch_dataset(report_type, staging=False, start=None, end=No
         "User-Agent": "IntervalsGPTCoachLocal/1.0"
     }
 
-    print("[AUTH OK]", token[:12], "...")
+    print("[AUTH OK] ICU_OAUTH set")
 
     print(f"[PREFETCH] → {url}")
 
