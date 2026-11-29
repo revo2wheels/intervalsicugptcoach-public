@@ -1560,8 +1560,11 @@ def run_tier0_pre_audit(start: str, end: str, context: dict):
             }
             debug(context, f"[T0] Created 42d snapshot for season ({len(df_snap)} rows)")
         else:
-            # Weekly: 7-day visible slice from 28-day lightweight fetch
-            df_snap = df_light.tail(7)
+            # Weekly: the whole week's visible activities, not 7 of them (card 12.08). With the
+            # Worker's dataset df_light is already the week's slice (see the merge above); tail(7)
+            # took the 7 earliest, as Intervals.icu sends newest first, and the no-load check read
+            # only those. --direct reads the whole light range here, so it keeps tail(7) for now.
+            df_snap = df_light.tail(7) if context.get("direct_intervals") else df_light
             context["snapshot_7d_json"] = df_snap.to_dict(orient="records")
             context["tier0_snapshotTotals_7d"] = {
                 "hours": df_snap["moving_time"].sum() / 3600,
