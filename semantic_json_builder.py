@@ -46,7 +46,10 @@ def classify_wbal_pattern(row: dict) -> dict:
     strain = row.get("strain_score") or 0
     IF = row.get("icu_intensity") or 0
 
-    if wprime is None or max_dep is None or joules is None:
+    # A W' of exactly zero gives no depletion share to work out, so it is treated as no W' data,
+    # as a missing one is. (Production, 30 Nov 2026: an athlete whose power model holds W' = 0
+    # crashed every weekly and wellness report with a division by zero.) Nothing else changes.
+    if wprime is None or max_dep is None or joules is None or wprime == 0:
         return {
             "wbal_engagement": "none",
             "wbal_pattern": "none",
