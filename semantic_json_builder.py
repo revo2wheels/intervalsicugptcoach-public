@@ -39,23 +39,36 @@ def classify_wbal_pattern(row: dict) -> dict:
     Classify W′ engagement pattern for a single activity.
     Deterministic, Tier-2 safe.
     """
-    wprime = row.get("icu_pm_w_prime")
+    # The W' the athlete had set when the activity was recorded (icu_w_prime): the figure
+    # Intervals.icu's own W'bal and the Lab use. Until 30 Nov 2026 this read icu_pm_w_prime, the W'
+    # fitted to this one activity's power alone (it goes with the "Activity eFTP"), which a short
+    # easy ride does not have: such a ride came out "repeated" with no W' used at all (Clive,
+    # 2026-11-30: yes to using the W' set at the time).
+    wprime = row.get("icu_w_prime")
     max_dep = row.get("icu_max_wbal_depletion")
     joules = row.get("icu_joules_above_ftp")
     duration = row.get("moving_time") or 0
     strain = row.get("strain_score") or 0
     IF = row.get("icu_intensity") or 0
 
-    # A W' of exactly zero gives no depletion share to work out, so it is treated as no W' data,
-    # as a missing one is. (Production, 30 Nov 2026: an athlete whose power model holds W' = 0
-    # crashed every weekly and wellness report with a division by zero.) Nothing else changes.
-    if wprime is None or max_dep is None or joules is None or wprime == 0:
+    # No usable W' (none set, zero, or not a number) gives no depletion share to work out: no W'
+    # pattern, as for missing data. (Production, 30 Nov 2026: a W' of 0 crashed every weekly and
+    # wellness report of one athlete with a division by zero.)
+    try:
+        wprime_ok = wprime is not None and float(wprime) > 0
+    except (TypeError, ValueError):
+        wprime_ok = False
+    # A W'bal drop or work above FTP that Intervals.icu did not give (None, or NaN in a table row)
+    # is missing too. A NaN fell through every test below to "heavy" and "repeated"; a walk, hike or
+    # strength session has a set W' but no power, so reading the set W' would flag it (30 Nov 2026).
+    if not wprime_ok or pd.isna(max_dep) or pd.isna(joules):
         return {
             "wbal_engagement": "none",
             "wbal_pattern": "none",
             "wbal_depth_pct": 0.0,
         }
 
+    wprime = float(wprime)
     depth_pct = max_dep / wprime
     density = joules / max(duration, 1)
 
@@ -2853,8 +2866,11 @@ def build_semantic_json(context):
 
         semantic["wbal_summary"] = {}  # default safe
 
+        # Shares of the W' the athlete had set when each ride was recorded (icu_w_prime), as
+        # Intervals.icu's W'bal and the Lab use; until 30 Nov 2026 they divided by icu_pm_w_prime,
+        # the W' fitted to that one ride, which a short easy ride does not have (Clive: correct them).
         required_cols = {
-            "icu_pm_w_prime",
+            "icu_w_prime",
             "icu_max_wbal_depletion",
             "icu_joules_above_ftp",
             "start_date_local",
@@ -2863,7 +2879,10 @@ def build_semantic_json(context):
         if isinstance(df_ev, pd.DataFrame) and not df_ev.empty and required_cols <= set(df_ev.columns):
 
             df_ev = df_ev[
-                df_ev["icu_pm_w_prime"].notna()
+                # A set W' of 0 stays in, as a fitted W' of 0 did before: the ride is counted in
+                # sessions_with_wbal_data and its shares come out empty (the division gives inf or NaN,
+                # turned to NaN below), so no value the report showed drops out (Clive, 30 Nov 2026).
+                df_ev["icu_w_prime"].notna()
                 & df_ev["icu_max_wbal_depletion"].notna()
                 & df_ev["icu_joules_above_ftp"].notna()
             ]
@@ -2872,11 +2891,11 @@ def build_semantic_json(context):
 
                 with np.errstate(divide="ignore", invalid="ignore"):
                     wbal_pct = (
-                        df_ev["icu_max_wbal_depletion"] / df_ev["icu_pm_w_prime"]
+                        df_ev["icu_max_wbal_depletion"] / df_ev["icu_w_prime"]
                     ).replace([np.inf, -np.inf], np.nan)
 
                     anaerobic_pct = (
-                        df_ev["icu_joules_above_ftp"] / df_ev["icu_pm_w_prime"]
+                        df_ev["icu_joules_above_ftp"] / df_ev["icu_w_prime"]
                     ).replace([np.inf, -np.inf], np.nan)
 
                 df_ev["date"] = pd.to_datetime(df_ev["start_date_local"]).dt.date
@@ -2932,9 +2951,10 @@ def build_semantic_json(context):
 
         df = context.get("df_light")
 
+        # The set W' (icu_w_prime), as in the weekly block above (30 Nov 2026)
         required_cols = {
             "start_date_local",
-            "icu_pm_w_prime",
+            "icu_w_prime",
             "icu_max_wbal_depletion",
             "icu_joules_above_ftp",
         }
@@ -2950,7 +2970,8 @@ def build_semantic_json(context):
             df = df.dropna(subset=["start_date_local"])
 
             df = df[
-                df["icu_pm_w_prime"].notna()
+                # a set W' of 0 stays in with empty shares, as in the weekly block
+                df["icu_w_prime"].notna()
                 & df["icu_max_wbal_depletion"].notna()
                 & df["icu_joules_above_ftp"].notna()
             ]
@@ -2964,11 +2985,11 @@ def build_semantic_json(context):
 
                 with np.errstate(divide="ignore", invalid="ignore"):
                     df["wbal_pct"] = (
-                        df["icu_max_wbal_depletion"] / df["icu_pm_w_prime"]
+                        df["icu_max_wbal_depletion"] / df["icu_w_prime"]
                     ).replace([np.inf, -np.inf], np.nan)
 
                     df["anaerobic_pct"] = (
-                        df["icu_joules_above_ftp"] / df["icu_pm_w_prime"]
+                        df["icu_joules_above_ftp"] / df["icu_w_prime"]
                     ).replace([np.inf, -np.inf], np.nan)
 
                 weekly = (
@@ -3007,7 +3028,7 @@ def build_semantic_json(context):
             perf_fields = {
                 "icu_intensity": "mean_IF",
                 "decoupling": "mean_decoupling",
-                "icu_pm_w_prime": "mean_w_prime",
+                "icu_w_prime": "mean_w_prime",  # the set W' (30 Nov 2026; was icu_pm_w_prime, the fitted one)
                 "icu_joules_above_ftp": "mean_joules_above_ftp",
             }
         else:
@@ -3025,6 +3046,9 @@ def build_semantic_json(context):
             if in_name in df_ev.columns:
                 try:
                     val_series = pd.to_numeric(df_ev[in_name], errors="coerce")
+                    if in_name == "icu_w_prime":
+                        # a set W' of 0 is no W' (as in the W'bal figures), not a W' of 0 J
+                        val_series = val_series.where(val_series > 0)
                     perf_summary[out_name] = round(
                         float(val_series.mean(skipna=True) or 0), 3
                     )
