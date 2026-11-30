@@ -50,6 +50,17 @@ def classify_wbal_pattern(row: dict) -> dict:
     duration = row.get("moving_time") or 0
     strain = row.get("strain_score") or 0
     IF = row.get("icu_intensity") or 0
+    # Intervals.icu gives intensity as a percent (68 for 68 % of FTP), and the test below is on a
+    # fraction (0.85). Unconverted, every ride passed it, so a ride that should read "repeated" came
+    # out "stochastic" and lost its flag. Converted as tier 3 does (Clive, 2026-11-30: yes).
+    try:
+        IF = float(IF)
+    except (TypeError, ValueError):
+        IF = 0.0
+    if IF != IF:  # not a number
+        IF = 0.0
+    if IF > 2:
+        IF = IF / 100
 
     # No usable W' (none set, zero, or not a number) gives no depletion share to work out: no W'
     # pattern, as for missing data. (Production, 30 Nov 2026: a W' of 0 crashed every weekly and
