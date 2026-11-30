@@ -2936,7 +2936,10 @@ def build_semantic_json(context):
                 semantic["wbal_summary"] = {
                     "mean_wbal_depletion_pct": round(float(wbal_pct.mean()), 3)
                         if not wbal_pct.dropna().empty else None,
-                    "mean_anaerobic_contrib_pct": round(float(anaerobic_pct.mean()), 3)
+                    # Work above FTP divided by the set W' (a ratio that can pass 1). Named for what it is
+                    # (Clive, 30 Nov 2026: "lets rename it to what it is"); until then it was
+                    # mean_anaerobic_contrib_pct, which it is not: neither a percent nor anaerobic energy.
+                    "mean_work_above_ftp_over_w_prime": round(float(anaerobic_pct.mean()), 3)
                         if not anaerobic_pct.dropna().empty else None,
                     "sessions_with_wbal_data": int(len(df_ev)),
                     "basis": "per-session mean (W′-capable sessions only)",
@@ -3012,7 +3015,8 @@ def build_semantic_json(context):
                 semantic["wbal_summary"] = {
                     "mean_wbal_depletion_pct": round(float(weekly["wbal_pct"].mean()), 3)
                         if not weekly["wbal_pct"].dropna().empty else None,
-                    "mean_anaerobic_contrib_pct": round(float(weekly["anaerobic_pct"].mean()), 3)
+                    # as in the weekly block: work above FTP divided by the set W' (was mean_anaerobic_contrib_pct)
+                    "mean_work_above_ftp_over_w_prime": round(float(weekly["anaerobic_pct"].mean()), 3)
                         if not weekly["anaerobic_pct"].dropna().empty else None,
                     "weeks_with_wbal_data": int(len(weekly)),
                     "basis": "weekly peak session",
