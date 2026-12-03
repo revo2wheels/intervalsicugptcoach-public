@@ -706,8 +706,15 @@ def resolve_physiology_state(wellness, cheat_sheet):
         "subjective_soreness": soreness_label,
     }
 
-    required = [hrv_ratio, rest_delta, sleep_score, tsb]
-    if all(v is None for v in required):
+    # Form (TSB) comes from training load, not from wellness: on its own it never makes a physiology
+    # state. With no HRV, no resting HR change, no sleep score and no "how you felt" entry the state is
+    # "unknown" (Clive, 2026-12-03: an athlete with no wellness in the window read STABLE, because TSB
+    # was there). TSB still shapes the state when a wellness marker is held.
+    wellness_markers = [
+        hrv_ratio, hrv_trend, rest_delta, sleep_score,
+        fatigue_label, stress_label, soreness_label,
+    ]
+    if all(v is None for v in wellness_markers):
         state_key = "unknown"
 
     elif (
