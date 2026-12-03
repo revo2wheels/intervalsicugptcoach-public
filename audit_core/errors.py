@@ -9,8 +9,8 @@ class AuditHalt(Exception):
     """
 
     # Extra answer fields a halt may carry (NO_TRAINING_LOAD: report_built, period, reason,
-    # what_you_can_do, note_for_assistant), placed in the mock's order. A halt without
-    # details answers exactly as before.
+    # what_you_can_do, note_for_assistant, placed in the mock's order; FULL_DATA_UNAVAILABLE:
+    # last_activity_date). A halt without details answers exactly as before.
     DETAIL_ORDER_BEFORE_MESSAGE = ("period", "reason")
     DETAIL_ORDER_AFTER_MESSAGE = ("what_you_can_do", "note_for_assistant")
 
@@ -35,7 +35,8 @@ class AuditHalt(Exception):
     def to_ok_dict(self, report_type=None):
         """ used for info and soft halts: the app shows message on its insufficient_data card"""
         message = self._friendly_message()
-        if self.details:
+        if "report_built" in self.details:
+            # The "weekly report not built" answer (NO_TRAINING_LOAD), in the mock's order
             return self._ok_dict_with_details(message, report_type)
         return {
             "status": "ok",
@@ -43,6 +44,9 @@ class AuditHalt(Exception):
             "severity": self.severity,
             "message": message,
             "report_type": report_type,
+            # Any other halt's facts (FULL_DATA_UNAVAILABLE: last_activity_date) follow
+            # report_type, so no field of the plain answer moves; none for a halt without details
+            **self.details,
             "output_format": "semantic_json",
             "semantic_graph": {
                 "meta": {

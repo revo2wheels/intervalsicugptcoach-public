@@ -1313,6 +1313,10 @@ async def run_audit_with_data(
                 end_s = str(end or "")
 
                 last_date = None
+                # The date the message names as the last completed activity, sent as a field of its
+                # own as well (top-level last_activity_date), so readers need not parse the sentence.
+                # Set only where the sentence names it (card 12.28).
+                named_last_date = None
 
                 try:
                     dates = [
@@ -1347,6 +1351,7 @@ async def run_audit_with_data(
                                 f"Last completed activity I can see is {last_date_str}, "
                                 "but the requested report window could not be parsed safely."
                             )
+                            named_last_date = last_date_str
                         else:
                             start_d = start_ts.date()
                             end_d = end_ts.date()
@@ -1377,6 +1382,7 @@ async def run_audit_with_data(
                                 ),
                                 f"Last completed activity I can see is {last_date_str}."
                             ]
+                            named_last_date = last_date_str
 
                             if last_activity_in_last_7:
                                 msg_parts.append(
@@ -1415,7 +1421,8 @@ async def run_audit_with_data(
                 raise AuditHalt(
                     msg,
                     code="FULL_DATA_UNAVAILABLE",
-                    severity="info"
+                    severity="info",
+                    details={"last_activity_date": named_last_date} if named_last_date else None
                 )
 
             # Abort only if NO activity data at all
