@@ -1447,27 +1447,6 @@ RACE_PROFILES = {
 }
 
 
-def threshold_pace_text(threshold_pace, pace_units):
-    """Intervals.icu keeps threshold_pace in metres per second whatever pace_units says
-    (pace_units is only how Intervals.icu shows it). The same pace as metric text:
-    per 100 m (SECS_100M, SECS_100Y), per 500 m (SECS_500M), else per km. None without a pace above 0."""
-    if isinstance(threshold_pace, bool) or not isinstance(threshold_pace, numbers.Real):
-        return None
-    if not math.isfinite(threshold_pace) or threshold_pace <= 0:
-        return None
-    if pace_units in ("SECS_100M", "SECS_100Y"):
-        metres, suffix = 100, "/100m"
-    elif pace_units == "SECS_500M":
-        metres, suffix = 500, "/500m"
-    else:
-        metres, suffix = 1000, "/km"
-    total = math.floor(metres / threshold_pace + 0.5)
-    h, rest = divmod(total, 3600)
-    m, s = divmod(rest, 60)
-    text = f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
-    return f"{text} {suffix}"
-
-
 # ---------------------------------------------------------
 # MAIN BUILDER
 # ---------------------------------------------------------
@@ -2256,7 +2235,6 @@ def build_semantic_json(context):
 
         threshold_pace = s.get("threshold_pace")
         pace_units = s.get("pace_units")
-        pace_display_units = pace_units
 
         # Intervals stores run threshold pace internally as m/s
         if key == "run" and threshold_pace:
@@ -2278,8 +2256,6 @@ def build_semantic_json(context):
             # -----------------------------
             "threshold_pace": threshold_pace,
             "pace_units": pace_units,
-            "threshold_pace_text": threshold_pace_text(threshold_pace, pace_display_units),
-            "pace_display_units": pace_display_units,
             "pace_zones": s.get("pace_zones"),
             "pace_zone_names": s.get("pace_zone_names"),
             "pace_load_type": s.get("pace_load_type"),
@@ -2391,8 +2367,6 @@ def build_semantic_json(context):
             "max_hr": max_hr,
             "threshold_pace": active_profile.get("threshold_pace"),
             "pace_units": active_profile.get("pace_units"),
-            "threshold_pace_text": active_profile.get("threshold_pace_text"),
-            "pace_display_units": active_profile.get("pace_display_units"),
 
             # Sport context
             "primary_sport": active_profile_key,
