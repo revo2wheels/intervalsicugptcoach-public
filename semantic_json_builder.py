@@ -2236,8 +2236,8 @@ def build_semantic_json(context):
         threshold_pace = s.get("threshold_pace")
         pace_units = s.get("pace_units")
 
-        # Intervals stores run threshold pace internally as m/s
-        if key == "run" and threshold_pace:
+        # Intervals stores every sport's threshold pace as m/s, whatever its pace_units says
+        if threshold_pace:
             pace_units = "M_PER_SEC"
 
         sport_profiles[key] = {
