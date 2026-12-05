@@ -700,7 +700,12 @@ def _process_sport(sport: str, data: Dict[str, Any], context: Dict[str, Any]) ->
             "Anaerobic power is improving — keep short, high-intensity efforts in the mix."
         )
 
-    elif adaptation_state == "mixed_adaptation":
+    elif (
+        adaptation_state == "mixed_adaptation"
+        and (delta or {}).get("5s") is not None and delta["5s"] > 5
+        and system_status.get("anaerobic") == "decline"
+        and system_status.get("aerobic_durability") == "decline"
+    ):
 
         system_guidance = (
             "Mixed adaptation pattern detected — sprint power has improved, "
@@ -886,7 +891,7 @@ def _band(value: float, bands: Dict[str, float]) -> str:
         .get("neutral_band", 0.75)
     )
 
-    if abs(value) < neutral_band:
+    if abs(value) < min(neutral_band, bands.get("mild") or neutral_band):
         return "stable"
 
     strong = bands.get("strong")
@@ -939,9 +944,6 @@ def _detect_plateau(
         return False
 
     debug(context, f"[ESPE] plateau check {sport} threshold_delta={threshold_gain}")
-
-    if sport == "Run":
-        return threshold_gain < 0.5
 
     vals = [delta.get(k) for k in ("1m", "5m", "20m", "60m") if delta.get(k) is not None]
 
