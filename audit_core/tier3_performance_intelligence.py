@@ -1155,7 +1155,7 @@ def interpret_training_state(context):
 
     operational_state = (
         "recovery_priority"
-        if load_recovery_state in ("maladaptation_risk", "adaptation_pressure", "load_pressure")
+        if load_recovery_state in ("maladaptation_risk", "functional_overreach", "adaptation_pressure", "load_pressure")
         else "load_accepting"
     )
 
