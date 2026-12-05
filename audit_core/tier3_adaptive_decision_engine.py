@@ -6,7 +6,6 @@ from datetime import datetime, timedelta
 from audit_core.utils import debug
 from audit_core.event_readiness import estimate_event_ctl_atl_from_calendar_ewma
 from semantic_json_builder import classify_race_type, RACE_PROFILES
-from coaching_cheat_sheet import CLASSIFICATION_ALIASES
 
 def _extract_target_event(ev):
     name = (ev.get("name") or "").lower()
@@ -360,14 +359,12 @@ def run_adaptive_decision_engine(context):
             system_state = block.get("adaptation_state")
             break
 
-    # forecast class -> colour through the engine's own table (CLASSIFICATION_ALIASES: overreached -> red)
-    fatigue_colour = CLASSIFICATION_ALIASES.get(fatigue_class, fatigue_class)
     risk_flag = "normal"
 
-    if fatigue_colour == "red":
+    if fatigue_class == "red":
         risk_flag = "high"
 
-    elif fatigue_colour == "amber":
+    elif fatigue_class == "amber":
         risk_flag = "moderate"
 
     nutrition = context.get("nutrition_balance", {}) or {}
@@ -585,7 +582,7 @@ def run_adaptive_decision_engine(context):
     decision["ade_base_score"] = _score_ade_base_decision(
         operational_state=operational_state,
         risk_flag=risk_flag,
-        fatigue_class=fatigue_colour if fatigue_colour in ("red", "amber") else fatigue_class,
+        fatigue_class=fatigue_class,
         load_trend=load_trend,
         system_state=system_state,
         taper_state=taper_state,
