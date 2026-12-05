@@ -117,6 +117,20 @@ def _compute_weekly(context, df_full):
         if_values = if_values / 100
     moving_time = pd.to_numeric(df_full.get("moving_time"), errors="coerce")
 
+    # High-intensity days: distinct local days with >= 20 kJ above FTP, read from
+    # start_date_local as compute_external_load_context does. A row with no date
+    # counts on its own, as before; no date column keeps the old per-activity count.
+    high_intensity_days = _safe_count(joules, 20000)
+    if joules is not None and "start_date_local" in df_full.columns:
+        try:
+            hi_dates = pd.to_datetime(df_full["start_date_local"], errors="coerce")
+            if getattr(hi_dates.dt, "tz", None) is not None:
+                hi_dates = hi_dates.dt.tz_localize(None)
+            hi_dates = hi_dates[joules >= 20000].dt.normalize()
+            high_intensity_days = int(hi_dates.dropna().nunique() + hi_dates.isna().sum())
+        except Exception:
+            pass
+
     depletion_pct = None
     if w_prime is not None and depletion is not None:
         depletion_pct = (depletion / w_prime.replace(0, pd.NA)).clip(upper=1.5)
@@ -211,7 +225,7 @@ def _compute_weekly(context, df_full):
         },
         "neural_density": {
             "rolling_joules_above_ftp_7d": _safe_sum(joules),
-            "high_intensity_days_7d": _safe_count(joules, 20000),
+            "high_intensity_days_7d": high_intensity_days,
             "mean_if_7d": _safe_mean(if_values),
 
             "mean_efficiency_factor_7d": _safe_mean(efficiency),
@@ -1044,22 +1058,6 @@ def interpret_training_state(context):
 
     elif durability_state == "stable":
         adapting = "Durability stable — cardiovascular drift controlled."
-
-    # --------------------------------------------------
-    # NDLI — intensity density check
-    # --------------------------------------------------
-
-    high_intensity_days = (pi.get("neural_density") or {}).get("high_intensity_days_7d")
-
-    if high_intensity_days is not None:
-
-        if high_intensity_days >= 5:
-
-            if load_recovery_state == "functional_overreach":
-                load_recovery_state = "adaptation_pressure"
-
-            elif load_recovery_state == "load_pressure":
-                load_recovery_state = "adaptation_pressure"
 
     # --------------------------------------------------
     # Decision Engine

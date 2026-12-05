@@ -734,16 +734,6 @@ def resolve_physiology_state(wellness, cheat_sheet):
         state_key = "suppressed"
 
     elif (
-        (hrv_ratio is not None and hrv_ratio < 0.97)
-        or (rest_delta is not None and rest_delta >= 3)
-        or (sleep_score is not None and sleep_score < 70)
-        or fatigue_label in ("high", "very_high")
-        or stress_label in ("high", "very_high")
-        or soreness_label in ("high", "very_high")
-    ):
-        state_key = "watch"
-
-    elif (
         tsb is not None and tsb < -10
         and (
             (hrv_ratio is not None and hrv_ratio < 1.0)
@@ -752,6 +742,16 @@ def resolve_physiology_state(wellness, cheat_sheet):
         )
     ):
         state_key = "strained"
+
+    elif (
+        (hrv_ratio is not None and hrv_ratio < 0.97)
+        or (rest_delta is not None and rest_delta >= 3)
+        or (sleep_score is not None and sleep_score < 70)
+        or fatigue_label in ("high", "extreme")
+        or stress_label in ("high", "extreme")
+        or soreness_label in ("high", "extreme")
+    ):
+        state_key = "watch"
 
     else:
         state_key = "stable"
