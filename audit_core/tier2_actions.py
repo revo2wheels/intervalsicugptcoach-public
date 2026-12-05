@@ -170,11 +170,11 @@ def detect_phases(context, events):
     phase_thresholds = CHEAT_SHEET["thresholds"]["PhaseBoundaries"]
     phase_advice     = CHEAT_SHEET["advice"]["PhaseAdvice"]
 
-    # --- A or B race dates, so a taper is only a taper before a race --------
+    # --- A race dates (Clive, 2026-12-05: "Should be A only for phase label"), so a taper is only a taper before a race --------
     planned_rules = CHEAT_SHEET["thresholds"]["phase_detection_v2"]["PlannedWeekRules"]
     race_dates = []
     for e in context.get("calendar") or []:
-        if isinstance(e, dict) and str(e.get("category") or "").upper() in ("RACE_A", "RACE_B"):
+        if isinstance(e, dict) and str(e.get("category") or "").upper() == "RACE_A":
             rd = pd.to_datetime(e.get("start_date_local") or e.get("date"), errors="coerce")
             if pd.notna(rd):
                 race_dates.append(rd.normalize())
@@ -328,7 +328,7 @@ def detect_phases(context, events):
 
         # -------------------------------------------------
         # A real drop of recovery_drop or more is an unload week inside the block:
-        # Recovery, or Taper only when an A/B race follows within taper_race_window_days.
+        # Recovery, or Taper only when an A race follows within taper_race_window_days.
         # Judged on the real week-to-week change; the smoothed delta hides it
         # (Issurin 2010; Mujika et al. 2018; Bosquet et al. 2007)
         # -------------------------------------------------
