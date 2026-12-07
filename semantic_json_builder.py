@@ -1359,19 +1359,32 @@ def classify_race_type(e, name):
     if "ride" in sport:
 
         # Explicit intent — strongest signal
-        if any(k in name for k in ["tt", "time trial"]):
+        # "tt" only as a word of its own: "La Marmotte" and "Granfondo San Gottardo" are not time trials
+        # (Clive, 2026-12-06: "fix clashes now"). Plan Builder also reads "tt" only as its own word.
+        import re
+        if re.search(r"\btt\b|time trial", name):
             return "tt"
 
         if any(k in name for k in ["crit", "circuit", "loop"]):
             return "crit"
 
+        # The same names Plan Builder reads as a gran fondo (Clive, 2026-12-06: "6 yes")
         if any(k in name for k in [
             "fondo",
             "gran fondo",
             "sportive",
+            "century",
             "etape",
-            "étape"
+            "étape",
+            "randonn",
+            "marmotte",
+            "audax",
+            "brevet"
         ]):
+            return "fondo"
+
+        # A gran fondo is 100 km or more, or 3.5 hours or more (Clive, 2026-12-06)
+        if distance_km is not None and distance_km >= 100:
             return "fondo"
 
         # Structured duration fallback — only when duration exists
@@ -3330,7 +3343,7 @@ def build_semantic_json(context):
             # -----------------------------
             if "climb" in name:
                 training_bias = "durability"
-            elif "tt" in name or "threshold" in name:
+            elif __import__("re").search(r"\btt\b", name) or "threshold" in name:
                 training_bias = "ftp"
             elif "vo2" in name:
                 training_bias = "anaerobic"
