@@ -490,6 +490,53 @@ CHEAT_SHEET["thresholds"] = {
         },
         "rank_profile_all_rounder_spread": 10,
 
+        # Run "Why this profile": pace lost per step of distance, from the
+        # athlete's own best plain-pace times per Run activity of ESPE's current
+        # window (Intervals.icu activity-pace-curves, Run sport).
+        # KsA = pace at the shorter distance / pace at the longer (s/m).
+        # Percentiles P25, median, P75, P90 as printed:
+        #   Male:   Bloedorn W, Doering F. Special endurance coefficients enable
+        #           the evaluation of running performance. Sci Rep 2025;15:20184.
+        #           doi:10.1038/s41598-025-06009-6 (German men's annual top-30
+        #           lists, 1980-2022; pairs 57 / 377 / 507).
+        #   Female: Bloedorn W, Doering F. Sex-specific characteristics of special
+        #           endurance and performance potential in female runners.
+        #           BMC Res Notes 2025;18:196. doi:10.1186/s13104-025-07256-6
+        #           (German women's annual top-30 lists, 1980-2022; pairs
+        #           142 / 505 / 456).
+        # Bands (the men's paper's convention, applied to both): very_high >= P90;
+        # high P75 to < P90; upper_middle median to < P75; lower_middle P25 to
+        # < median; low < P25. National-level track runners only: no road,
+        # recreational or masters norms, nothing beyond 10,000 m.
+        "run_pace_steps": [
+            # (key, from label, to label, from metres, to metres)
+            ("400_800", "400m", "800m", 400.0, 800.0),
+            ("800_1500", "800m", "1500m", 800.0, 1500.0),
+            ("5000_10000", "5000m", "10000m", 5000.0, 10000.0),
+        ],
+        "run_ksa_percentiles": {
+            "Male": {
+                "400_800": {"p25": 0.873640, "median": 0.887940, "p75": 0.897323, "p90": 0.904845},
+                "800_1500": {"p25": 0.911015, "median": 0.921097, "p75": 0.929758, "p90": 0.937127},
+                "5000_10000": {"p25": 0.943031, "median": 0.953731, "p75": 0.964642, "p90": 0.973529},
+            },
+            "Female": {
+                "400_800": {"p25": 0.866751, "median": 0.880397, "p75": 0.893546, "p90": 0.903088},
+                "800_1500": {"p25": 0.900345, "median": 0.914834, "p75": 0.927727, "p90": 0.939663},
+                "5000_10000": {"p25": 0.940501, "median": 0.955544, "p75": 0.967462, "p90": 0.979652},
+            },
+        },
+        # VDOT (Daniels J, Gilbert J. Oxygen Power: Performance Tables for
+        # Distance Runners. Tempe, AZ, 1979; equations on printed pages 97 and
+        # 99), at these distances when the curve holds a best time there.
+        # The marathon is the longest distance the curve was built on.
+        "run_vdot_distances": [
+            ("5k", 5000.0),
+            ("10k", 10000.0),
+            ("half", 21097.5),
+            ("marathon", 42195.0),
+        ],
+
         "neutral_band": 0.75,
 
         "curve_quality": {

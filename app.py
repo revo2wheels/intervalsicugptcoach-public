@@ -20,7 +20,7 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_
 
 from audit_core.report_controller import run_report
 from audit_core.utils import debug, hidden_activity_mask, hidden_activity_records, hidden_activities_in_period, hidden_activities_sentence
-from audit_core.tier0_pre_audit import expand_zones
+from audit_core.tier0_pre_audit import expand_zones, _activity_pace_block
 from audit_core.utils import set_time_context
 from i18n.translator import normalise_lang, translate_semantic_graph
 
@@ -764,6 +764,34 @@ def normalize_prefetched_context(data):
 
         else:
             context["power_curve"] = {}
+
+        # Run pace (ESPE's "Why this profile"), when the Worker fetched it
+        # (run_pace_curves: Intervals.icu's activity-pace-curves answers for
+        # ESPE's current window, plain and GAP). Attached to the Run block,
+        # or to a Run block of its own when there is no Run power curve, so a
+        # runner with no Run power still gets the pace reads.
+        run_pace = data.get("run_pace_curves")
+        run_pace = run_pace if isinstance(run_pace, dict) else {}
+        pace_blocks = {}
+
+        for pace_key, source_key in (
+            ("current_pace", "plain"),
+            ("current_pace_gap", "gap"),
+        ):
+            pace_block = _activity_pace_block(run_pace.get(source_key))
+            if pace_block:
+                pace_blocks[pace_key] = pace_block
+
+        if "current_pace" in pace_blocks:
+            context["power_curve"].setdefault(
+                "Run", {"current": {}, "previous": {}}
+            ).update(pace_blocks)
+
+            debug(
+                context,
+                "[NORM] Run pace loaded → "
+                f"gap={'current_pace_gap' in pace_blocks}"
+            )
 
         # -------------------------------------------------------------------------------------
         # Derived Tier-0 equivalents

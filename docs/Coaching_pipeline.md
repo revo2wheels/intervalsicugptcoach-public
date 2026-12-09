@@ -284,9 +284,15 @@ rank_strongest          (Ride only: duration, position)
 rank_weakest            (Ride only: duration, position)
 fade_pct_per_doubling   (Ride only)
 short_power_share_pct   (Ride only: 5s, 1m, 5m)
+curve_profile_basis     (Run: steps | slope)
+pace_steps              (Run only: 400→800 m, 800→1500 m, 5000→10000 m; pace lost %, band, gap_faster_pct)
+vdot_by_distance        (Run only: 5k, 10k, half, marathon; secs, vdot, gap_faster_pct)
+vdot_drop_pct           (Run only: 5 km VDOT to the longest distance's)
 ```
 
-Ride `curve_profile` comes from Intervals.icu's rank positions of the current curve (`includeRanks=true` on the existing call; all men or all women by the athlete's sex) when they exist: named from the strongest duration, `all_rounder` when the spread is under 10 points (the builder's proposal, `coaching_cheat_sheet.py`). Otherwise, and always for Run, the slope bands. Details: `montis_current_coaching_design.md`, Current ESPE Outputs.
+Ride `curve_profile` comes from Intervals.icu's rank positions of the current curve (`includeRanks=true` on the existing call; all men or all women by the athlete's sex) when they exist: named from the strongest duration, `all_rounder` when the spread is under 10 points (the builder's proposal, `coaching_cheat_sheet.py`). Otherwise the slope bands. Details: `montis_current_coaching_design.md`, Current ESPE Outputs.
+
+Run reads come from the athlete's own best times per Run activity in ESPE's current window (Intervals.icu `activity-pace-curves`, plain pace; GAP only for `gap_faster_pct`, from the same activity). They are produced with or without a Run power curve: with no Run power the Run block stays `supported: false` and carries only these keys. Run `curve_profile` comes from the steps when a short step and the 5000→10000 m step both have a band (`speed_runner`, `endurance_runner`, `balanced_runner`; Montis's own rule, not published); otherwise the slope bands as before. Bands: Blödorn and Döring 2025 (men, Sci Rep; women, BMC Res Notes). VDOT: Daniels and Gilbert, Oxygen Power (1979). Details: `montis_current_coaching_design.md`, Current ESPE Outputs.
 
 ---
 

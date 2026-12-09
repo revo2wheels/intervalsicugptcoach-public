@@ -522,6 +522,38 @@ def fetch_athlete_profile(headers, from_cache=None, context=None):
 
     return athlete, context
 
+def _activity_pace_block(payload):
+    """An Intervals.icu activity-pace-curves answer kept as the engine reads it:
+    {"distances": [m, ...], "curves": [{"id", "secs": [...]}, ...]}, one curve
+    per Run activity of the window, secs[i] for distances[i]. None when the
+    answer holds no activity."""
+    if not isinstance(payload, dict):
+        return None
+
+    distances = payload.get("distances")
+    curves = [
+        {"id": c.get("id"), "secs": c.get("secs")}
+        for c in (payload.get("curves") or [])
+        if isinstance(c, dict) and isinstance(c.get("secs"), list)
+    ]
+
+    if not isinstance(distances, list) or not distances or not curves:
+        return None
+
+    return {"distances": distances, "curves": curves}
+
+
+def run_pace_distances_param():
+    """The distances ESPE's Run reads ask for (metres, comma separated)."""
+    from coaching_cheat_sheet import CHEAT_SHEET
+    espe = CHEAT_SHEET["thresholds"]["ESPE"]
+    metres = sorted(
+        {m for step in espe["run_pace_steps"] for m in step[3:5]}
+        | {m for _, m in espe["run_vdot_distances"]}
+    )
+    return ",".join(f"{m:g}" for m in metres)
+
+
 def fetch_power_curves(headers, context=None, from_cache=None):
     """
     Fetch and normalize the ESPE/FRDM power-curve dataset.
@@ -529,6 +561,9 @@ def fetch_power_curves(headers, context=None, from_cache=None):
     Direct/local execution path:
         Ride: previous, current, current-kj0, current-kj1
         Run:  previous, current
+        Run pace (even with no Run power): the best time per Run activity of
+              the current window at the read distances, plain, then GAP
+              when plain held an activity (activity-pace-curves, 1-2 calls)
 
     Cloudflare-prefetched data is already normalized by app.py and
     remains authoritative when supplied through from_cache.
@@ -963,6 +998,57 @@ def fetch_power_curves(headers, context=None, from_cache=None):
                 context,
                 "[T0] Fatigued Ride curves normalized → "
                 f"{list(sport_block['fatigued']['current'].keys())}"
+            )
+
+    # --------------------------------------------
+    # Run pace (ESPE's "Why this profile")
+    # --------------------------------------------
+    # Whether or not the Run power curve came back: a runner with no Run
+    # power still gets the pace reads. --direct only (the Worker's report
+    # prefetch fetches the same and app.py normalises it). The best time at
+    # each distance per Run activity of ESPE's current window (the asked
+    # current id r.<start>.<end>), plain pace; then GAP for the same window
+    # only when plain held an activity. type=Run is the Run sport as the
+    # athlete's sport settings define it.
+    if DIRECT_INTERVALS:
+        parts = str(current_curve_id).split(".")
+        if len(parts) == 3 and parts[0] == "r":
+            pace_query = (
+                f"{INTERVALS_API}/athlete/{athlete_id}/activity-pace-curves"
+                f"?oldest={parts[1]}&newest={parts[2]}&type=Run"
+                f"&distances={run_pace_distances_param()}"
+            )
+            pace_blocks = {}
+
+            for pace_key, gap_param in (
+                ("current_pace", ""),
+                ("current_pace_gap", "&gap=true"),
+            ):
+                if pace_key == "current_pace_gap" and "current_pace" not in pace_blocks:
+                    break
+
+                pace_resp = fetch_with_retry(pace_query + gap_param, headers)
+
+                if pace_resp.status_code != 200:
+                    debug(context, f"[T0] ⚠ Run {pace_key} fetch failed")
+                    continue
+
+                pace_block = _activity_pace_block(pace_resp.json())
+
+                if pace_block:
+                    pace_blocks[pace_key] = pace_block
+
+            if "current_pace" in pace_blocks:
+                run_block = normalized.setdefault(
+                    "Run", {"current": {}, "previous": {}}
+                )
+                run_block.update(pace_blocks)
+
+            debug(
+                context,
+                "[T0] Run pace → "
+                f"plain={'current_pace' in pace_blocks} "
+                f"gap={'current_pace_gap' in pace_blocks}"
             )
 
     return normalized

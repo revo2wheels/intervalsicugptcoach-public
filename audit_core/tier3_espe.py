@@ -479,7 +479,11 @@ def run_espe(power_curve_block: Dict[str, Any], context: Dict[str, Any]) -> Dict
         )
 
         if not has_current:
-            result["sports"][sport] = _unsupported("missing current power data")
+            result["sports"][sport] = (
+                _run_pace_only(data, context)
+                if sport == "Run"
+                else _unsupported("missing current power data")
+            )
             continue
 
         # --- check if comparison is possible ---
@@ -613,6 +617,35 @@ def _process_sport(sport: str, data: Dict[str, Any], context: Dict[str, Any]) ->
             k: _share_pct(anchors[k]["power"], cp)
             for k in ("5s", "1m", "5m")
         }
+
+    # Run only: "Why this profile" from the athlete's own best plain-pace
+    # times per Run activity of ESPE's current window (Intervals.icu
+    # activity-pace-curves, Run sport). Every effort in the Run sport counts.
+    # Pace lost per step of distance with its band against national-level men
+    # or women on the track, and VDOT per distance. GAP of the same activity
+    # gives gap_faster_pct only. With no Run power see _run_pace_only.
+    # When a short step and the 5 km -> 10 km step both have a band the name
+    # comes from the steps; otherwise the slope rule above stands.
+    if sport == "Run":
+        run_reads = _run_pace_reads(
+            data.get("current_pace"),
+            data.get("current_pace_gap"),
+            context,
+        )
+        step_profile = _classify_pace_step_profile(run_reads["pace_steps"])
+
+        if step_profile is not None:
+            curve_profile = step_profile
+            curve_profile_basis = "steps"
+        else:
+            curve_profile_basis = "slope" if curve_slope is not None else None
+
+        debug(
+            context,
+            f"[ESPE] Run pace steps={len(run_reads['pace_steps'] or [])} "
+            f"vdot={list((run_reads['vdot_by_distance'] or {}).keys())} "
+            f"profile={curve_profile} basis={curve_profile_basis}"
+        )
 
     adaptation_bias = (
         _derive_adaptation_bias(system_status)
@@ -818,6 +851,16 @@ def _process_sport(sport: str, data: Dict[str, Any], context: Dict[str, Any]) ->
             if sport == "Ride"
             else {}
         ),
+        **(
+            {
+                "curve_profile_basis": curve_profile_basis,
+                "pace_steps": run_reads["pace_steps"],
+                "vdot_by_distance": run_reads["vdot_by_distance"],
+                "vdot_drop_pct": run_reads["vdot_drop_pct"],
+            }
+            if sport == "Run"
+            else {}
+        ),
         "system_guidance": system_guidance
     }
 
@@ -1019,6 +1062,212 @@ def _classify_rank_profile(rank_reads: Dict[str, Any]) -> str:
         return "all_rounder"
 
     return espe["rank_profile_by_strongest"][strongest["duration"]]
+
+
+def _pace_best(pace, metres: float):
+    # The best time (s) at exactly this distance among the activities in an
+    # Intervals.icu activity-pace-curves answer ({"distances": [m, ...],
+    # "curves": [{"id", "secs": [...]}, ...]}), with the id of the activity
+    # that set it. secs[i] belongs to distances[i]; a shorter list or a
+    # missing / non-positive time means that activity has no time there. On a
+    # tie the first activity in Intervals.icu's answer is kept.
+    # Nothing at that distance -> (None, None).
+    if not isinstance(pace, dict):
+        return None, None
+
+    distances = pace.get("distances")
+    curves = pace.get("curves")
+
+    if not isinstance(distances, list) or not isinstance(curves, list):
+        return None, None
+
+    idx = next((i for i, d in enumerate(distances) if _real(d) == metres), None)
+
+    if idx is None:
+        return None, None
+
+    best_secs = best_id = None
+
+    for curve in curves:
+        if not isinstance(curve, dict):
+            continue
+        secs_list = curve.get("secs")
+        if not isinstance(secs_list, list) or idx >= len(secs_list):
+            continue
+        secs = _real(secs_list[idx])
+        if secs is None or secs <= 0:
+            continue
+        if best_secs is None or secs < best_secs:
+            best_secs, best_id = secs, curve.get("id")
+
+    return best_secs, best_id
+
+
+def _activity_secs(pace, activity_id, metres: float) -> Optional[float]:
+    # One activity's time (s) at exactly this distance in an
+    # activity-pace-curves answer (used for the GAP answer), or None.
+    if not isinstance(pace, dict) or not activity_id:
+        return None
+
+    distances = pace.get("distances")
+    curves = pace.get("curves")
+
+    if not isinstance(distances, list) or not isinstance(curves, list):
+        return None
+
+    idx = next((i for i, d in enumerate(distances) if _real(d) == metres), None)
+
+    if idx is None:
+        return None
+
+    for curve in curves:
+        if isinstance(curve, dict) and curve.get("id") == activity_id:
+            secs_list = curve.get("secs")
+            if not isinstance(secs_list, list) or idx >= len(secs_list):
+                return None
+            secs = _real(secs_list[idx])
+            return secs if secs is not None and secs > 0 else None
+
+    return None
+
+
+def _vdot(metres: float, secs: float) -> float:
+    # Daniels and Gilbert, Oxygen Power (1979), printed pages 97 and 99:
+    # VO2 = -4.60 + 0.182258 v + 0.000104 v^2 (v in m/min);
+    # fraction = 0.8 + 0.1894393 e^(-0.012778 t) + 0.2989558 e^(-0.1932605 t)
+    # (t in min); VDOT = VO2 / fraction.
+    t = secs / 60.0
+    v = metres / t
+    vo2 = -4.60 + 0.182258 * v + 0.000104 * v * v
+    fraction = (
+        0.8
+        + 0.1894393 * math.exp(-0.012778 * t)
+        + 0.2989558 * math.exp(-0.1932605 * t)
+    )
+    return vo2 / fraction
+
+
+def _gap_faster_pct(plain_secs, gap_secs) -> Optional[float]:
+    # How much faster GAP is than plain pace on the same effort(s):
+    # (plain / GAP - 1) x 100, one decimal. No cut-off, no judgement.
+    if plain_secs is None or gap_secs is None or gap_secs <= 0:
+        return None
+    return round((plain_secs / gap_secs - 1) * 100, 1)
+
+
+def _ksa_band(ksa: float, pct: Dict[str, float]) -> str:
+    # Bloedorn and Doering 2025 bands on KsA (pace shorter / pace longer).
+    if ksa >= pct["p90"]:
+        return "very_high"
+    if ksa >= pct["p75"]:
+        return "high"
+    if ksa >= pct["median"]:
+        return "upper_middle"
+    if ksa >= pct["p25"]:
+        return "lower_middle"
+    return "low"
+
+
+def _run_pace_reads(pace, gap, context: Dict[str, Any]) -> Dict[str, Any]:
+    # The Run reads behind "Why this profile", from plain pace only: the best
+    # time at each distance among the Run activities of ESPE's current window
+    # (Intervals.icu activity-pace-curves). GAP is used for gap_faster_pct
+    # only, and only from the same activity that set the plain best.
+    espe = CHEAT_SHEET.get("thresholds", {}).get("ESPE", {})
+    group = _RANK_GROUP_BY_SEX.get(_athlete_sex(context) or "")
+    percentiles = espe.get("run_ksa_percentiles", {}).get(group) if group else None
+
+    steps = []
+
+    for key, from_label, to_label, from_m, to_m in espe.get("run_pace_steps", []):
+        from_secs, from_act = _pace_best(pace, from_m)
+        to_secs, to_act = _pace_best(pace, to_m)
+
+        if from_secs is None or to_secs is None:
+            continue
+
+        # KsA = pace at the shorter distance / pace at the longer
+        ksa = (from_secs / from_m) / (to_secs / to_m)
+        band = _ksa_band(ksa, percentiles[key]) if percentiles else None
+
+        gap_from = _activity_secs(gap, from_act, from_m)
+        gap_to = _activity_secs(gap, to_act, to_m)
+
+        steps.append({
+            "from": from_label,
+            "to": to_label,
+            "from_secs": from_secs,
+            "to_secs": to_secs,
+            "pace_loss_pct": round(((to_secs / to_m) / (from_secs / from_m) - 1) * 100, 1),
+            "band": band,
+            "band_group": group if band is not None else None,
+            "gap_faster_pct": (
+                _gap_faster_pct(from_secs + to_secs, gap_from + gap_to)
+                if gap_from is not None and gap_to is not None
+                else None
+            ),
+        })
+
+    vdot_by_distance = {}
+    vdot_raw = {}
+
+    for key, metres in espe.get("run_vdot_distances", []):
+        secs, act = _pace_best(pace, metres)
+        if secs is None:
+            continue
+        vdot_raw[key] = _vdot(metres, secs)
+        vdot_by_distance[key] = {
+            "secs": secs,
+            "vdot": round(vdot_raw[key], 1),
+            "gap_faster_pct": _gap_faster_pct(secs, _activity_secs(gap, act, metres)),
+        }
+
+    # Percent fall from the 5 km VDOT to the VDOT of the longest distance
+    # present (unrounded VDOTs). Null unless 5 km and a longer one exist.
+    vdot_drop_pct = None
+    longer = [k for k in vdot_raw if k != "5k"]
+
+    if "5k" in vdot_raw and longer and vdot_raw["5k"] > 0:
+        longest = longer[-1]
+        vdot_drop_pct = round(
+            (vdot_raw["5k"] - vdot_raw[longest]) / vdot_raw["5k"] * 100, 1
+        )
+
+    return {
+        "pace_steps": steps or None,
+        "vdot_by_distance": vdot_by_distance or None,
+        "vdot_drop_pct": vdot_drop_pct,
+    }
+
+
+_SHORT_STEPS = ("400m", "800m")
+_FAST_BANDS = ("high", "very_high")
+_SLOW_BANDS = ("lower_middle", "low")
+
+
+def _classify_pace_step_profile(steps) -> Optional[str]:
+    # Montis's own rule (no published source gives one), the owner's yes on
+    # 2026-12-09. Needs a banded short step (400->800 or 800->1500) and a
+    # banded 5000->10000 step; otherwise None and the slope rule names it.
+    if not steps:
+        return None
+
+    short = [s["band"] for s in steps if s["from"] in _SHORT_STEPS and s["band"]]
+    long = next(
+        (s["band"] for s in steps if s["from"] == "5000m" and s["band"]),
+        None,
+    )
+
+    if not short or long is None:
+        return None
+
+    if all(b in _FAST_BANDS for b in short) and long in _SLOW_BANDS:
+        return "speed_runner"
+
+    if all(b in _SLOW_BANDS for b in short) and long in _FAST_BANDS:
+        return "endurance_runner"
+
+    return "balanced_runner"
 
 
 # ---------------------------------------------------------------------
@@ -1312,6 +1561,39 @@ def _valid_curve_block(
 # ---------------------------------------------------------------------
 # Unsupported
 # ---------------------------------------------------------------------
+
+def _run_pace_only(data: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    # Run with no usable Run power curve: the power reads stay unsupported
+    # (no state, anchors or model), but the pace reads stand on their own.
+    # No pace reads either -> exactly the unsupported block as before.
+    block = _unsupported("missing current power data")
+    reads = _run_pace_reads(
+        data.get("current_pace"),
+        data.get("current_pace_gap"),
+        context,
+    )
+
+    if not reads["pace_steps"] and not reads["vdot_by_distance"]:
+        return block
+
+    step_profile = _classify_pace_step_profile(reads["pace_steps"])
+
+    debug(
+        context,
+        f"[ESPE] Run pace only steps={len(reads['pace_steps'] or [])} "
+        f"vdot={list((reads['vdot_by_distance'] or {}).keys())} "
+        f"profile={step_profile}"
+    )
+
+    block.update({
+        "curve_profile": step_profile or "unknown",
+        "curve_profile_basis": "steps" if step_profile else None,
+        "pace_steps": reads["pace_steps"],
+        "vdot_by_distance": reads["vdot_by_distance"],
+        "vdot_drop_pct": reads["vdot_drop_pct"],
+    })
+    return block
+
 
 def _unsupported(reason: str) -> Dict[str, Any]:
 
