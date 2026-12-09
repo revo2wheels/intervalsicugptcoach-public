@@ -253,12 +253,25 @@ energy_system_progression
          ├─ adaptation_bias
          ├─ adaptation_state
          ├─ curve_profile
+         ├─ curve_profile_basis       (Ride only: positions | slope)
+         ├─ rank_group                (Ride only: Male | Female)
+         ├─ rank_positions            (Ride only: 5s … 4h)
+         ├─ rank_strongest            (Ride only: duration, position)
+         ├─ rank_weakest              (Ride only: duration, position)
          ├─ fade_pct_per_doubling     (Ride only)
          ├─ short_power_share_pct     (Ride only: 5s, 1m, 5m)
          └─ system_guidance
 ```
 
-The two Ride-only fields are the reads of the athlete's own curve behind the Profile name; the name rule itself is unchanged (still the slope bands).
+Ride Profile name and positions (2026-12-09):
+
+* `rank_positions`: Intervals.icu's rank of the current Ride curve (the one `curve_regression` comes from), asked with `includeRanks=true` on the existing power-curve call. Ordered map of `5s, 15s, 30s, 60s, 2m, 3m, 5m, 10m, 20m, 60m, 2h, 3h, 4h` → the share of the group the athlete is ahead of, by W/kg (0–100, one decimal; higher is stronger). A duration with no figure is left out.
+* `rank_group`: `Male` or `Female` from the athlete's sex in Intervals.icu (all men or all women, not the age group). Sex unknown, or no ranks for the group → `rank_group`, `rank_positions`, `rank_strongest` and `rank_weakest` are all null.
+* `rank_strongest` / `rank_weakest`: `{duration, position}`, the highest and lowest position; on a tie the shorter duration.
+* `curve_profile`, when positions exist (`curve_profile_basis: "positions"`): from the strongest duration — 5s or 15s `sprinter`; 30s or 60s `anaerobic_specialist`; 2m or 3m `punchy`; 5m or 10m `punchy_climber`; 20m or 60m `time_trialist`; 2h, 3h or 4h `endurance_specialist`; `all_rounder` when strongest minus weakest is under 10 points. The table and the 10 are the builder's proposal, kept in `coaching_cheat_sheet.py` (`rank_profile_by_strongest`, `rank_profile_all_rounder_spread`); no published source gives them. Without positions (`curve_profile_basis: "slope"`) the slope bands apply unchanged. Run keeps the slope rule and gets none of these keys.
+* Where the ranks come from: `--direct` and the engine's own fetch (`fetch_power_curves`) add `includeRanks=true` to the Ride call; the Worker's prefetched dataset (default local mode and Railway, normalised in `app.py`) carries them only once the connect worker's report prefetch asks for them (`reports_.js`, `includeRanks` on the Ride `powerCurvesExt` calls).
+
+The fade and short-power fields are the reads of the athlete's own curve; they do not set the name.
 
 * `fade_pct_per_doubling`: from Intervals.icu's line through the current curve from 10 min to under 4 h (`mapPlot.poSlope`, `mapPlot.poIntercept`, W/kg against ln seconds): `-slope × ln 2 ÷ (slope × ln 600 + intercept) × 100`, one decimal. The drop per doubling of time as a share of the line's own value at 10 min. Null when slope or intercept is missing or the line at 600 s is not positive.
 * `short_power_share_pct`: the current curve's 5 s, 1 min and 5 min anchors (`power_curve_anchors.values`) as a whole-number percent of `power_model.cp`. A key is null when its anchor or CP is missing.

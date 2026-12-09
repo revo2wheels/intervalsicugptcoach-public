@@ -656,6 +656,10 @@ def normalize_prefetched_context(data):
                 # Ride fatigued curves
                 # --------------------------------------------
                 if sport == "Ride":
+                    # The current curve's rank positions, when the Worker
+                    # asked Intervals.icu for them (includeRanks=true).
+                    sport_block["current_ranks"] = curr.get("ranks") or {}
+
                     fatigued_current = {}
                     fatigued_previous = {}
 

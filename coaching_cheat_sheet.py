@@ -463,6 +463,33 @@ CHEAT_SHEET["thresholds"] = {
         "run_curve_slope_balanced_runner": -0.50,
         "run_curve_slope_punchy_runner": -0.60,
 
+        # Ride Profile name from the athlete's Intervals.icu rank positions
+        # (share of all men / all women the athlete is ahead of, by W/kg).
+        # The builder's proposal (2026-12-09), to be shown to the owner: no
+        # published source gives this table. The name comes from the strongest
+        # duration; all_rounder when strongest minus weakest is under the
+        # spread below (points). Without positions the slope bands above apply.
+        "rank_profile_durations": [
+            "5s", "15s", "30s", "60s", "2m", "3m", "5m",
+            "10m", "20m", "60m", "2h", "3h", "4h",
+        ],
+        "rank_profile_by_strongest": {
+            "5s": "sprinter",
+            "15s": "sprinter",
+            "30s": "anaerobic_specialist",
+            "60s": "anaerobic_specialist",
+            "2m": "punchy",
+            "3m": "punchy",
+            "5m": "punchy_climber",
+            "10m": "punchy_climber",
+            "20m": "time_trialist",
+            "60m": "time_trialist",
+            "2h": "endurance_specialist",
+            "3h": "endurance_specialist",
+            "4h": "endurance_specialist",
+        },
+        "rank_profile_all_rounder_spread": 10,
+
         "neutral_band": 0.75,
 
         "curve_quality": {

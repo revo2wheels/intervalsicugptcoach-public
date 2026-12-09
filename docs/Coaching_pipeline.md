@@ -277,9 +277,16 @@ curve_regression
 curve_quality
 power_model
 curve_profile
+curve_profile_basis     (Ride only: positions | slope)
+rank_group              (Ride only: Male | Female)
+rank_positions          (Ride only: 5s … 4h, share of the group ahead of, by W/kg)
+rank_strongest          (Ride only: duration, position)
+rank_weakest            (Ride only: duration, position)
 fade_pct_per_doubling   (Ride only)
 short_power_share_pct   (Ride only: 5s, 1m, 5m)
 ```
+
+Ride `curve_profile` comes from Intervals.icu's rank positions of the current curve (`includeRanks=true` on the existing call; all men or all women by the athlete's sex) when they exist: named from the strongest duration, `all_rounder` when the spread is under 10 points (the builder's proposal, `coaching_cheat_sheet.py`). Otherwise, and always for Run, the slope bands. Details: `montis_current_coaching_design.md`, Current ESPE Outputs.
 
 ---
 

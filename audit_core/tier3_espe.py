@@ -584,9 +584,27 @@ def _process_sport(sport: str, data: Dict[str, Any], context: Dict[str, Any]) ->
     # Ride only: the two reads behind the Profile name (Run not decided).
     # Long: Intervals' line from 10 min to under 4 h, the drop per doubling of
     # time as a share of the line's own value at 10 min. Short: 5 s, 1 min and
-    # 5 min anchors as a share of the FFT_CURVES CP above. The name rule is
-    # unchanged; these are figures only.
+    # 5 min anchors as a share of the FFT_CURVES CP above. These are figures only.
+    # Positions: Intervals.icu's rank of the current curve among all men or all
+    # women (by the athlete's sex), by W/kg. When they exist the name comes from
+    # the strongest duration; otherwise the slope rule above stands.
     if sport == "Ride":
+        rank_reads = _rank_reads(data.get("current_ranks"), context)
+
+        if rank_reads["rank_positions"]:
+            curve_profile = _classify_rank_profile(rank_reads)
+            curve_profile_basis = "positions"
+        else:
+            curve_profile_basis = "slope" if curve_slope is not None else None
+
+        debug(
+            context,
+            f"[ESPE] Ride ranks group={rank_reads['rank_group']} "
+            f"strongest={rank_reads['rank_strongest']} "
+            f"weakest={rank_reads['rank_weakest']} "
+            f"profile={curve_profile} basis={curve_profile_basis}"
+        )
+
         fade_pct_per_doubling = _fade_pct_per_doubling(
             curve_slope,
             regression.get("intercept"),
@@ -789,6 +807,11 @@ def _process_sport(sport: str, data: Dict[str, Any], context: Dict[str, Any]) ->
         "curve_profile": curve_profile,
         **(
             {
+                "curve_profile_basis": curve_profile_basis,
+                "rank_group": rank_reads["rank_group"],
+                "rank_positions": rank_reads["rank_positions"],
+                "rank_strongest": rank_reads["rank_strongest"],
+                "rank_weakest": rank_reads["rank_weakest"],
                 "fade_pct_per_doubling": fade_pct_per_doubling,
                 "short_power_share_pct": short_power_share_pct,
             }
@@ -917,6 +940,85 @@ def _share_pct(power, cp) -> Optional[int]:
         return None
 
     return int(round(power / cp * 100))
+
+
+_RANK_GROUP_BY_SEX = {"M": "Male", "F": "Female"}
+
+
+def _athlete_sex(context: Dict[str, Any]) -> Optional[str]:
+    for key in ("athlete", "athlete_raw", "athleteIdentity"):
+        holder = context.get(key)
+        if isinstance(holder, dict):
+            sex = holder.get("sex")
+            if isinstance(sex, str) and sex.strip():
+                return sex.strip().upper()
+    return None
+
+
+def _rank_reads(ranks, context: Dict[str, Any]) -> Dict[str, Any]:
+    # Intervals.icu ranks (includeRanks=true) of the current Ride curve:
+    # group -> {"position": {duration: share of that group the athlete is
+    # ahead of, by W/kg}}. Group "Male" or "Female" from the athlete's sex;
+    # unknown sex, no group or no figure -> every field null.
+    empty = {
+        "rank_group": None,
+        "rank_positions": None,
+        "rank_strongest": None,
+        "rank_weakest": None,
+    }
+
+    group = _RANK_GROUP_BY_SEX.get(_athlete_sex(context) or "")
+
+    if not group or not isinstance(ranks, dict):
+        return empty
+
+    group_block = ranks.get(group)
+    position = group_block.get("position") if isinstance(group_block, dict) else None
+
+    if not isinstance(position, dict):
+        return empty
+
+    espe = CHEAT_SHEET.get("thresholds", {}).get("ESPE", {})
+    positions = {}
+
+    for duration in espe.get("rank_profile_durations", []):
+        value = _real(position.get(duration))
+        if value is None or value < 0 or value > 100:
+            continue
+        positions[duration] = round(value, 1)
+
+    if not positions:
+        return empty
+
+    strongest = weakest = None
+
+    # Durations run short to long, so on a tie the shorter one is kept.
+    for duration, value in positions.items():
+        if strongest is None or value > strongest["position"]:
+            strongest = {"duration": duration, "position": value}
+        if weakest is None or value < weakest["position"]:
+            weakest = {"duration": duration, "position": value}
+
+    return {
+        "rank_group": group,
+        "rank_positions": positions,
+        "rank_strongest": strongest,
+        "rank_weakest": weakest,
+    }
+
+
+def _classify_rank_profile(rank_reads: Dict[str, Any]) -> str:
+    espe = CHEAT_SHEET.get("thresholds", {}).get("ESPE", {})
+    strongest = rank_reads["rank_strongest"]
+    weakest = rank_reads["rank_weakest"]
+
+    if (
+        round(strongest["position"] - weakest["position"], 1)
+        < espe["rank_profile_all_rounder_spread"]
+    ):
+        return "all_rounder"
+
+    return espe["rank_profile_by_strongest"][strongest["duration"]]
 
 
 # ---------------------------------------------------------------------

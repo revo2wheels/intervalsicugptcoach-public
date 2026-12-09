@@ -737,6 +737,10 @@ def fetch_power_curves(headers, context=None, from_cache=None):
 
         requested_curves = ",".join(requested_curve_ids)
 
+        # Ride: Intervals.icu's rank positions with the same call (ESPE's
+        # Profile name); it leaves ranks empty unless asked.
+        ranks_param = "&includeRanks=true" if sport == "Ride" else ""
+
         if DIRECT_INTERVALS:
             # Intervals.icu takes one curves parameter per curve and a PascalCase type
             # (the Worker's /power-curves-ext does both).
@@ -746,6 +750,7 @@ def fetch_power_curves(headers, context=None, from_cache=None):
                 f"?type={sport_type}"
                 + "".join(f"&curves={c.strip()}" for c in requested_curves.split(",") if c.strip())
                 + f"&pmType={pm_type}"
+                + ranks_param
             )
         else:
             url = (
@@ -753,6 +758,7 @@ def fetch_power_curves(headers, context=None, from_cache=None):
                 f"?type={sport}"
                 f"&curves={requested_curves}"
                 f"&pmType={pm_type}"
+                + ranks_param
             )
 
         debug(
@@ -873,6 +879,9 @@ def fetch_power_curves(headers, context=None, from_cache=None):
         # Ride fatigued curves
         # --------------------------------------------
         if sport == "Ride":
+            # The current curve's rank positions (includeRanks=true above)
+            sport_block["current_ranks"] = curr.get("ranks") or {}
+
             fatigued_current = {}
 
             for fatigue_curve in curve_list:
