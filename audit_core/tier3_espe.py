@@ -13,6 +13,8 @@ Produces:
 v1.2 factored for baseline where no previous exists
 """
 
+import math
+import numbers
 from typing import Dict, Any, Optional
 
 from coaching_cheat_sheet import CHEAT_SHEET
@@ -579,6 +581,21 @@ def _process_sport(sport: str, data: Dict[str, Any], context: Dict[str, Any]) ->
         else "unknown"
     )
 
+    # Ride only: the two reads behind the Profile name (Run not decided).
+    # Long: Intervals' line from 10 min to under 4 h, the drop per doubling of
+    # time as a share of the line's own value at 10 min. Short: 5 s, 1 min and
+    # 5 min anchors as a share of the FFT_CURVES CP above. The name rule is
+    # unchanged; these are figures only.
+    if sport == "Ride":
+        fade_pct_per_doubling = _fade_pct_per_doubling(
+            curve_slope,
+            regression.get("intercept"),
+        )
+        short_power_share_pct = {
+            k: _share_pct(anchors[k]["power"], cp)
+            for k in ("5s", "1m", "5m")
+        }
+
     adaptation_bias = (
         _derive_adaptation_bias(system_status)
         if delta
@@ -770,6 +787,14 @@ def _process_sport(sport: str, data: Dict[str, Any], context: Dict[str, Any]) ->
         "adaptation_state": adaptation_state,
 
         "curve_profile": curve_profile,
+        **(
+            {
+                "fade_pct_per_doubling": fade_pct_per_doubling,
+                "short_power_share_pct": short_power_share_pct,
+            }
+            if sport == "Ride"
+            else {}
+        ),
         "system_guidance": system_guidance
     }
 
@@ -858,6 +883,40 @@ def _safe_ratio(a: float, b: float) -> float:
     if a is None or b is None or b == 0:
         return None
     return round(a / b, 2)
+
+
+def _real(value) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def _fade_pct_per_doubling(slope, intercept) -> Optional[float]:
+    # Intervals' mapPlot line: W/kg = slope * ln(seconds) + intercept.
+    # Drop per doubling of time = -slope * ln 2, as a share of the line at 600 s.
+    slope = _real(slope)
+    intercept = _real(intercept)
+
+    if slope is None or intercept is None:
+        return None
+
+    at_600s = slope * math.log(600) + intercept
+
+    if at_600s <= 0:
+        return None
+
+    return round(-slope * math.log(2) / at_600s * 100, 1)
+
+
+def _share_pct(power, cp) -> Optional[int]:
+    power = _real(power)
+    cp = _real(cp)
+
+    if power is None or cp is None or power <= 0 or cp <= 0:
+        return None
+
+    return int(round(power / cp * 100))
 
 
 # ---------------------------------------------------------------------

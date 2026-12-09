@@ -847,6 +847,9 @@ def fetch_power_curves(headers, context=None, from_cache=None):
                 "r2": (
                     (curr.get("mapPlot") or {}).get("poR2")
                 ),
+                "intercept": (
+                    (curr.get("mapPlot") or {}).get("poIntercept")
+                ),
             },
             # Intervals' VO2max estimate from best 5-min power, per normal
             # curve and unrounded, with the effort behind the current one.
@@ -924,6 +927,7 @@ def fetch_power_curves(headers, context=None, from_cache=None):
                     "curve_regression": {
                         "slope": fatigue_map_plot.get("poSlope"),
                         "r2": fatigue_map_plot.get("poR2"),
+                        "intercept": fatigue_map_plot.get("poIntercept"),
                     },
                 }
 

@@ -277,6 +277,8 @@ curve_regression
 curve_quality
 power_model
 curve_profile
+fade_pct_per_doubling   (Ride only)
+short_power_share_pct   (Ride only: 5s, 1m, 5m)
 ```
 
 ---

@@ -253,8 +253,15 @@ energy_system_progression
          ├─ adaptation_bias
          ├─ adaptation_state
          ├─ curve_profile
+         ├─ fade_pct_per_doubling     (Ride only)
+         ├─ short_power_share_pct     (Ride only: 5s, 1m, 5m)
          └─ system_guidance
 ```
+
+The two Ride-only fields are the reads of the athlete's own curve behind the Profile name; the name rule itself is unchanged (still the slope bands).
+
+* `fade_pct_per_doubling`: from Intervals.icu's line through the current curve from 10 min to under 4 h (`mapPlot.poSlope`, `mapPlot.poIntercept`, W/kg against ln seconds): `-slope × ln 2 ÷ (slope × ln 600 + intercept) × 100`, one decimal. The drop per doubling of time as a share of the line's own value at 10 min. Null when slope or intercept is missing or the line at 600 s is not positive.
+* `short_power_share_pct`: the current curve's 5 s, 1 min and 5 min anchors (`power_curve_anchors.values`) as a whole-number percent of `power_model.cp`. A key is null when its anchor or CP is missing.
 
 ESPE already consumes and exposes:
 
