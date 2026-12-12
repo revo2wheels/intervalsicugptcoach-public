@@ -427,6 +427,14 @@ def _build_fatigue_resistance(
 
     summary = _build_fatigue_summary(thresholds)
 
+    # The same summary for each kJ step on its own, by the same rule.
+    # Confidence belongs to the overall summary only (it counts the
+    # steps that have a previous period).
+    for threshold in thresholds:
+        step_summary = _build_fatigue_summary([threshold])
+        step_summary.pop("confidence", None)
+        threshold["summary"] = step_summary
+
     debug(
         context,
         "[ESPE-FR] Summary → "
