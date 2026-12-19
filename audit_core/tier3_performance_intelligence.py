@@ -16,6 +16,7 @@ from audit_core.utils import debug
 import pandas as pd
 import numpy as np
 from coaching_profile import COACH_PROFILE
+from coaching_cheat_sheet import CHEAT_SHEET
 from tier3_trail_execution import run_trail_execution
 
 PI_VERSION = "PI_v1.62"
@@ -1001,10 +1002,18 @@ def interpret_training_state(context):
     heat_recency = context.get("_heat_recency") or {}
     recent_hot_rides = heat_recency.get("recent_hot_rides") or 0
     older_hot_rides = heat_recency.get("older_hot_rides") or 0
+    # CORE sensor rides (CORE's own scale): a heat session inside the limits
+    # in the last 72 h adds the readiness note only; the state steps up only
+    # when CORE's limits were passed in the last 72 h.
+    recent_core_heat_sessions = heat_recency.get("recent_core_heat_sessions") or 0
+    recent_core_beyond_limits = heat_recency.get("recent_core_beyond_limits") or 0
 
     heat_flag = False
 
     if heat_max is not None and heat_max > 1.0 and recent_hot_rides > 0:
+        heat_flag = True
+
+    if recent_core_beyond_limits > 0:
         heat_flag = True
 
     heat_past_note = (not heat_flag) and older_hot_rides > 0
@@ -1016,6 +1025,8 @@ def interpret_training_state(context):
         f"heat_load={heat_load}",
         f"recent_hot_rides={recent_hot_rides}",
         f"older_hot_rides={older_hot_rides}",
+        f"recent_core_sessions={recent_core_heat_sessions}",
+        f"recent_core_beyond_limits={recent_core_beyond_limits}",
         f"heat_flag={heat_flag}",
         f"past_note={heat_past_note}"
     )
@@ -1033,7 +1044,8 @@ def interpret_training_state(context):
         # add physiological context
         heat_context_note = True
     else:
-        heat_context_note = False
+        # A CORE heat session inside the limits in the last 72 h: note only.
+        heat_context_note = recent_core_heat_sessions > 0
 
     # --------------------------------------------------
     # Adaptation context
@@ -1286,38 +1298,36 @@ def compute_external_load_context(context, df_full):
     # --------------------------------------------------
     # THERMAL SIGNAL RESOLUTION (SCIENCE-ALIGNED)
     # --------------------------------------------------
+    # Every ride, with or without a CORE sensor, is scored exactly as before
+    # the CORE rules: ONE source for the window, the first of
+    # HeatTrainingLoad, an activity heat_strain_index, the device temperature
+    # that any ride carries; rides without that source are not scored.
+    # A ride with a CORE record (montis_heat_core_max_c) is ALSO read on
+    # CORE's own scale further down (the core_sensor block): both together.
+    # The CORE figures are never mapped onto the 0-2 index.
+
+    core_max_c = _num(df_full.get("montis_heat_core_max_c"))
+    is_core = (
+        core_max_c.notna() if core_max_c is not None
+        else pd.Series(False, index=df_full.index)
+    )
+
+    # Highest priority first: the first source with a value wins the window.
+    THERMAL_SOURCES = (
+        ("heat_training_load", "high"),
+        ("heat_strain", "medium"),
+        ("ambient_temp", "contextual"),
+    )
 
     def resolve_thermal_signal(df):
 
-        # --------------------------------------------------
-        # 1. HEAT TRAINING LOAD (PRIMARY SIGNAL)
-        # --------------------------------------------------
+        # 1. HEAT TRAINING LOAD (PRIMARY SIGNAL): clipped 0-2; max unclipped.
         heat_training = _num(df.get("HeatTrainingLoad"))
 
-        if heat_training is not None and heat_training.notna().any():
-            return {
-                "series": heat_training.clip(0, 2),
-                "source": "heat_training_load",
-                "confidence": "high",
-                "max": float(np.nanmax(heat_training))
-            }
-
-        # --------------------------------------------------
-        # 2. HEAT STRAIN INDEX (fallback)
-        # --------------------------------------------------
+        # 2. HEAT STRAIN INDEX (fallback): clipped 0-2; max unclipped.
         heat_strain = _num(df.get("heat_strain_index"))
 
-        if heat_strain is not None and heat_strain.notna().any():
-            return {
-                "series": heat_strain.clip(0, 2),
-                "source": "heat_strain",
-                "confidence": "medium",
-                "max": float(np.nanmax(heat_strain))
-            }
-
-        # --------------------------------------------------
         # 3. AMBIENT TEMP (last fallback)
-        # --------------------------------------------------
         # Uses the head-unit sensor (average_temp), NOT modelled weather
         # temperature (judged unreliable; deliberately not used).
         # Score = (T - 18) / 5, clipped 0-2: 18 °C -> 0, 23 °C -> 1.
@@ -1329,20 +1339,53 @@ def compute_external_load_context(context, df_full):
         # which WBGT's black-globe term also captures and air temperature
         # does not. It has no humidity (wet-bulb) term, so it is not WBGT
         # and the score stays "contextual" confidence.
-        if temp is not None and temp.notna().any():
+        ambient = None
+        if temp is not None:
+            ambient = ((temp - 18.0) / (23.0 - 18.0)).clip(lower=0, upper=2)
 
-            series = ((temp - 18.0) / (23.0 - 18.0)).clip(lower=0, upper=2)
+        values = {
+            "heat_training_load": (
+                None if heat_training is None
+                else (heat_training.clip(0, 2), heat_training)
+            ),
+            "heat_strain": (
+                None if heat_strain is None
+                else (heat_strain.clip(0, 2), heat_strain)
+            ),
+            "ambient_temp": None if ambient is None else (ambient, ambient),
+        }
 
-            return {
-                "series": series,
-                "source": "ambient_temp",
-                "confidence": "contextual",
-                "max": float(np.nanmax(series))
-            }
+        series = pd.Series(np.nan, index=df.index, dtype=float)
+        raw = pd.Series(np.nan, index=df.index, dtype=float)
+        sources = pd.Series(None, index=df.index, dtype=object)
 
-        return None
+        source = None
+        confidence = None
 
-    thermal = resolve_thermal_signal(df_full)
+        for name, conf in THERMAL_SOURCES:
+            pair = values.get(name)
+            if pair is None:
+                continue
+            scored, unclipped = pair
+            take = scored.notna()
+            if take.any():
+                series[take] = scored[take]
+                raw[take] = unclipped[take]
+                sources[take] = name
+                source, confidence = name, conf
+                break
+
+        if source is None:
+            return None, sources
+
+        return {
+            "series": series,
+            "source": source,
+            "confidence": confidence,
+            "max": float(np.nanmax(raw))
+        }, sources
+
+    thermal, ride_sources = resolve_thermal_signal(df_full)
 
     heat_index = None
     thermal_source = None
@@ -1519,12 +1562,147 @@ def compute_external_load_context(context, df_full):
             f"date={ride_date}",
             f"type={_ride_val(ride_types, i)}",
             f"temp={_fmt(_ride_val(temp, i))}",
+            f"source={_ride_val(ride_sources, i)}",
+            f"core_sensor={bool(is_core.iloc[i])}",
             f"score={_fmt(ride_score, 2)}",
             f"decoupling={_fmt(ride_drift)}",
             f"hot={is_hot}",
             f"recent={is_recent}",
             f"hot_drift={has_drift}"
         )
+
+    # --------------------------------------------------
+    # CORE SENSOR RIDES (CORE's own scale, never the 0-2 index)
+    # --------------------------------------------------
+    # 7-day window = the same rows as above. Recency = the same 72 h.
+    # A CORE heat session inside the limits in the last 72 h adds the
+    # readiness note only; the state steps up only when CORE's limits were
+    # passed in the last 72 h. Heat-induced drift: the same ride reached
+    # Heat Zone 3 or 4, started in the last 72 h, decoupling above 5%.
+    core_cfg = CHEAT_SHEET["thresholds"]["HeatCore"]
+    core_recent_from = report_end - pd.Timedelta(hours=core_cfg["recent_hours"])
+
+    df_light = context.get("_df_light_90d")
+    core_window = _core_heat_rides(df_full, core_cfg)
+    core_light = _core_heat_rides_union(df_light, df_full, core_cfg)
+
+    recent_core_heat_sessions = 0
+    recent_core_beyond_limits = 0
+    recent_core_rides_with_drift = 0
+
+    for ride in core_window["rides"]:
+        ride_date = ride["date"]
+        is_recent = bool(
+            ride_date is not None and core_recent_from <= ride_date < report_end
+        )
+        has_drift = bool(
+            ride["reached_zone3"] and ride["decoupling"] is not None
+            and ride["decoupling"] > DRIFT_THRESHOLD_PCT
+        )
+        recent_core_heat_sessions += int(is_recent and ride["core_session"])
+        recent_core_beyond_limits += int(is_recent and ride["beyond_limits"])
+        recent_core_rides_with_drift += int(is_recent and has_drift)
+
+        debug(
+            context,
+            "[T3][HEAT] core ride",
+            f"id={ride['id']}",
+            f"date={ride_date}",
+            f"core_max={ride['core_max_c']}",
+            f"z3={ride['z3_secs']}",
+            f"z4={ride['z4_secs']}",
+            f"ge_39={ride['secs_ge_39_0']}",
+            f"hsi_max={ride['hsi_max']}",
+            f"decoupling={_fmt(ride['decoupling'])}",
+            f"core_session={ride['core_session']}",
+            f"beyond_limits={ride['beyond_limits']}",
+            f"recent={is_recent}",
+            f"heat_drift={is_recent and has_drift}"
+        )
+
+    has_core_rides = bool(
+        core_window["rides"] or core_window["not_read"]
+        or core_light["rides"] or core_light["not_read"]
+    )
+
+    # Last heat session (CORE's rule) over the whole light list.
+    last_heat_session = None
+    for ride in core_light["rides"]:
+        if not ride["core_session"]:
+            continue
+        if ride["date"] is None or ride["date"] >= report_end:
+            continue
+        if last_heat_session is None or ride["date"] > last_heat_session:
+            last_heat_session = ride["date"]
+
+    core_sensor = None
+    heat_exposure_90d = None
+
+    if has_core_rides:
+        window_summary = _core_heat_summary(core_window["rides"])
+        core_sensor = {
+            "rides_with_core": len(core_window["rides"]),
+            "rides_core_not_read": len(core_window["not_read"]),
+            "heat_sessions_core": window_summary["heat_sessions_core"],
+            "zone3_min": window_summary["zone3_min"],
+            "zone4_min": window_summary["zone4_min"],
+            "hsi_highest": window_summary["hsi_highest"],
+            "core_highest_c": window_summary["core_highest_c"],
+            "rides_beyond_core_limits": window_summary["rides_beyond_core_limits"],
+            "last_heat_session_date": (
+                last_heat_session.strftime("%Y-%m-%d")
+                if last_heat_session is not None else None
+            ),
+            "days_since_last_heat_session": (
+                int((report_day - last_heat_session.normalize()).days)
+                if last_heat_session is not None else None
+            ),
+        }
+
+        # Season only: ISO weeks (Monday start), the last 13 up to the
+        # report end, from the light list rows.
+        if context.get("report_type") == "season":
+            last_monday = report_day - pd.Timedelta(days=int(report_day.weekday()))
+            week_starts = [last_monday - pd.Timedelta(weeks=k) for k in range(12, -1, -1)]
+            first_monday = week_starts[0]
+
+            def _in_weeks(ride_date):
+                return bool(
+                    ride_date is not None
+                    and first_monday <= ride_date < report_end
+                )
+
+            def _week_of(ride_date):
+                day = ride_date.normalize()
+                return day - pd.Timedelta(days=int(day.weekday()))
+
+            weeks = []
+            for week_start in week_starts:
+                rides = [
+                    r for r in core_light["rides"]
+                    if _in_weeks(r["date"]) and _week_of(r["date"]) == week_start
+                ]
+                summary = _core_heat_summary(rides)
+                weeks.append({
+                    "week_start": week_start.strftime("%Y-%m-%d"),
+                    "rides_with_core": len(rides),
+                    "heat_sessions_core": summary["heat_sessions_core"],
+                    "zone3_min": summary["zone3_min"],
+                })
+
+            rides_13w = [r for r in core_light["rides"] if _in_weeks(r["date"])]
+            summary_13w = _core_heat_summary(rides_13w)
+
+            heat_exposure_90d = {
+                "weeks": weeks,
+                "heat_sessions_core_total": summary_13w["heat_sessions_core"],
+                "zone3_min_total": summary_13w["zone3_min"],
+                "hsi_highest": summary_13w["hsi_highest"],
+                "days_since_last_heat_session": core_sensor["days_since_last_heat_session"],
+                "rides_core_not_read": sum(
+                    1 for r in core_light["not_read"] if _in_weeks(r["date"])
+                ),
+            }
 
     # Private (not serialised): read by interpret_training_state.
     context["_heat_recency"] = {
@@ -1535,6 +1713,9 @@ def compute_external_load_context(context, df_full):
         "older_hot_rides": older_hot_rides,
         "hot_rides_with_drift": hot_rides_with_drift,
         "recent_hot_rides_with_drift": recent_hot_rides_with_drift,
+        "recent_core_heat_sessions": recent_core_heat_sessions,
+        "recent_core_beyond_limits": recent_core_beyond_limits,
+        "recent_core_rides_with_drift": recent_core_rides_with_drift,
     }
 
     # --------------------------------------------------
@@ -1546,7 +1727,8 @@ def compute_external_load_context(context, df_full):
     # Heat-driven cardiovascular strain: only when the SAME hot ride also
     # drifted (decoupling > 5%). Temperature alone does not prove the drift
     # (duration and dehydration also cause it), so otherwise leave it unset.
-    if recent_hot_rides_with_drift > 0:
+    # CORE rides: the same ride reached Heat Zone 3 or 4 inside the 72 h.
+    if recent_hot_rides_with_drift > 0 or recent_core_rides_with_drift > 0:
         modifiers["cardiovascular_drift"] = "heat_induced"
 
     # Terrain only matters if it alters physiology
@@ -1568,18 +1750,25 @@ def compute_external_load_context(context, df_full):
 
     dominant = None
 
+    # CORE rides: a CORE heat session (by CORE's rule) in the 7-day window.
+    core_sessions_in_window = (
+        (core_sensor or {}).get("heat_sessions_core") or 0
+    )
+
     # "Acute" heat needs a hot ride in the last 72 h and moderate/high heat overall;
     # older or low heat never makes acute_heat the stressor.
+    # CORE path: CORE's limits passed in the last 72 h (the heat flag).
     if (
         heat_max is not None and heat_max > 1.0
         and classification in ("moderate", "high")
         and recent_hot_rides > 0
-    ):
+    ) or recent_core_beyond_limits > 0:
         dominant = "acute_heat"
 
     # Heat is only named when it is actually moderate or high; a low heat
     # score must not make heat the stressor (otherwise null).
-    elif classification in ("moderate", "high"):
+    # CORE path: a CORE heat session in the window.
+    elif classification in ("moderate", "high") or core_sessions_in_window > 0:
         dominant = "heat"
 
     # --------------------------------------------------
@@ -1635,6 +1824,38 @@ def compute_external_load_context(context, df_full):
         "context_window": "7d"
     }
 
+    # CORE keys only when the lists hold a CORE ride: a window without one
+    # keeps the block exactly as before.
+    if has_core_rides:
+        thermal_sources = {
+            "core_sensor": int(is_core.sum()),
+            "heat_training_load": int((ride_sources == "heat_training_load").sum()),
+            "ambient_temp": int((ride_sources == "ambient_temp").sum()),
+        }
+        ordered = {}
+        for key, value in block.items():
+            ordered[key] = value
+            if key == "thermal_source_confidence":
+                ordered["thermal_sources"] = thermal_sources
+            elif key == "modifiers":
+                ordered["core_sensor"] = core_sensor
+                if heat_exposure_90d is not None:
+                    ordered["heat_exposure_90d"] = heat_exposure_90d
+        block = ordered
+
+    debug(
+        context,
+        "[T3][HEAT] core totals",
+        f"core_rides={len(core_window['rides'])}",
+        f"core_not_read={len(core_window['not_read'])}",
+        f"light_core_rides={len(core_light['rides'])}",
+        f"recent_core_sessions={recent_core_heat_sessions}",
+        f"recent_core_beyond_limits={recent_core_beyond_limits}",
+        f"recent_core_drift={recent_core_rides_with_drift}",
+        f"core_window={core_recent_from} to {report_end}",
+        f"core_sensor={core_sensor}"
+    )
+
     debug(
         context,
         "[T3][HEAT] totals",
@@ -1658,6 +1879,161 @@ def compute_external_load_context(context, df_full):
     pi["external_load_context"] = block
 
     return block
+
+# ===========================================================
+# CORE sensor rides (per-ride heat record from the connect worker)
+# ===========================================================
+
+# Engine name -> the flat key the connect worker sets on an activity row.
+HEAT_CORE_FIELDS = {
+    "core_max_c": "montis_heat_core_max_c",
+    "secs_ge_39_0": "montis_heat_core_secs_ge_39_0",
+    "hsi_max": "montis_heat_hsi_max",
+    "z3_secs": "montis_heat_z3_secs",
+    "z4_secs": "montis_heat_z4_secs",
+}
+
+
+def _is_true(v):
+    if isinstance(v, (bool, np.bool_)):
+        return bool(v)
+    if isinstance(v, str):
+        return v.strip().lower() == "true"
+    return False
+
+
+def _heat_minutes(secs):
+    """Minutes = round(secs / 60), halves up."""
+    return int(np.floor(secs / 60.0 + 0.5))
+
+
+def _core_heat_rides(df, cfg):
+    """
+    The CORE rides of one activity list: rows with montis_heat_core_max_c
+    ("rides"), and CORE rides whose record was not read yet
+    (montis_heat_not_read, "not_read"). Each ride: id, date, the record's
+    figures, and CORE's rules applied (cfg = HeatCore).
+    """
+    out = {"rides": [], "not_read": []}
+
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        return out
+    if (
+        "montis_heat_core_max_c" not in df.columns
+        and "montis_heat_not_read" not in df.columns
+    ):
+        return out
+
+    def col(name):
+        if name in df.columns:
+            return pd.to_numeric(df[name], errors="coerce")
+        return pd.Series(np.nan, index=df.index, dtype=float)
+
+    values = {key: col(name) for key, name in HEAT_CORE_FIELDS.items()}
+    decoupling = col("decoupling")
+
+    dates = pd.Series(pd.NaT, index=df.index)
+    if "start_date_local" in df.columns:
+        try:
+            dates = pd.to_datetime(df["start_date_local"], errors="coerce")
+            if getattr(dates.dt, "tz", None) is not None:
+                dates = dates.dt.tz_localize(None)
+        except Exception:
+            dates = pd.Series(pd.NaT, index=df.index)
+
+    ids = df["id"] if "id" in df.columns else pd.Series(None, index=df.index)
+    not_read = (
+        df["montis_heat_not_read"] if "montis_heat_not_read" in df.columns
+        else pd.Series(None, index=df.index)
+    )
+
+    def val(series, i):
+        v = series.iloc[i]
+        return None if pd.isna(v) else v
+
+    def num(series, i):
+        v = val(series, i)
+        return None if v is None else float(v)
+
+    for i in range(len(df)):
+        ride_id = val(ids, i)
+        ride_id = str(ride_id) if ride_id is not None else None
+        ride_date = val(dates, i)
+        core_max = num(values["core_max_c"], i)
+
+        if core_max is None:
+            if _is_true(not_read.iloc[i]):
+                out["not_read"].append({"id": ride_id, "date": ride_date})
+            continue
+
+        z3 = num(values["z3_secs"], i)
+        z4 = num(values["z4_secs"], i)
+        ge39 = num(values["secs_ge_39_0"], i)
+
+        out["rides"].append({
+            "id": ride_id,
+            "date": ride_date,
+            "core_max_c": core_max,
+            "hsi_max": num(values["hsi_max"], i),
+            "z3_secs": z3,
+            "z4_secs": z4,
+            "secs_ge_39_0": ge39,
+            "decoupling": num(decoupling, i),
+            # CORE heat session: 30 min or more in Heat Zone 3.
+            "core_session": bool(z3 is not None and z3 >= cfg["core_session_zone3_secs"]),
+            # Beyond CORE's limits: any second in Zone 4 or at >= 39.0 °C core.
+            "beyond_limits": bool(
+                (z4 is not None and z4 > cfg["limit_zone4_secs_above"])
+                or (ge39 is not None and ge39 > cfg["limit_core_secs_above"])
+            ),
+            "reached_zone3": bool(
+                (z3 is not None and z3 > 0) or (z4 is not None and z4 > 0)
+            ),
+        })
+
+    return out
+
+
+def _core_heat_rides_union(df_light, df_full, cfg):
+    """CORE rides of the light list, plus any of the full list it lacks (by id)."""
+    light = _core_heat_rides(df_light, cfg)
+    full = _core_heat_rides(df_full, cfg)
+
+    rides = list(light["rides"])
+    core_ids = {r["id"] for r in rides if r["id"] is not None}
+    for r in full["rides"]:
+        if r["id"] is not None and r["id"] not in core_ids:
+            rides.append(r)
+            core_ids.add(r["id"])
+
+    not_read = [r for r in light["not_read"] if r["id"] not in core_ids]
+    seen = {r["id"] for r in not_read if r["id"] is not None}
+    for r in full["not_read"]:
+        if r["id"] is not None and r["id"] not in core_ids and r["id"] not in seen:
+            not_read.append(r)
+            seen.add(r["id"])
+
+    return {"rides": rides, "not_read": not_read}
+
+
+def _core_heat_summary(rides):
+    """Counted facts over a set of CORE rides; a figure no ride recorded stays null."""
+    z3 = [r["z3_secs"] for r in rides if r["z3_secs"] is not None]
+    z4 = [r["z4_secs"] for r in rides if r["z4_secs"] is not None]
+    hsi = [r["hsi_max"] for r in rides if r["hsi_max"] is not None]
+    core = [r["core_max_c"] for r in rides if r["core_max_c"] is not None]
+
+    return {
+        "heat_sessions_core": (
+            sum(1 for r in rides if r["core_session"]) if (z3 or not rides) else None
+        ),
+        "zone3_min": _heat_minutes(sum(z3)) if z3 else None,
+        "zone4_min": _heat_minutes(sum(z4)) if z4 else None,
+        "hsi_highest": round(max(hsi), 2) if hsi else None,
+        "core_highest_c": round(max(core), 2) if core else None,
+        "rides_beyond_core_limits": sum(1 for r in rides if r["beyond_limits"]),
+    }
+
 
 # ===========================================================
 # Utilities

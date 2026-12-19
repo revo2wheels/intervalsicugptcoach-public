@@ -11,7 +11,7 @@ from datetime import datetime, date, timezone, timedelta
 import pandas as pd
 from math import isnan
 from coaching_cheat_sheet import CHEAT_SHEET
-from coaching_profile import COACH_PROFILE, REPORT_HEADERS, REPORT_RESOLUTION, REPORT_CONTRACT, PRUNE_RULES
+from coaching_profile import COACH_PROFILE, REPORT_HEADERS, REPORT_RESOLUTION, REPORT_CONTRACT, PRUNE_RULES, RENDERER_PROFILES
 from audit_core.utils import debug, hidden_activities_in_period, hidden_source_name
 import numpy as np
 from math import isnan
@@ -3987,6 +3987,37 @@ def build_semantic_json(context):
                 "context_window": external.get("context_window"),
             }
 
+            # -------------------------------------------------
+            # CORE SENSOR (only when the lists hold a CORE ride)
+            # -------------------------------------------------
+            # Rides per heat source, CORE's counted facts for the 7-day
+            # window, and (season) the last 13 ISO weeks. Placed as in
+            # Tier-3: thermal_sources after thermal_source_confidence,
+            # core_sensor / heat_exposure_90d after modifiers.
+            if "core_sensor" in external:
+                ordered = {}
+                for key, value in semantic["performance_intelligence"]["external_load_context"].items():
+                    ordered[key] = value
+                    if key == "thermal_source_confidence":
+                        ordered["thermal_sources"] = external.get("thermal_sources")
+                    elif key == "modifiers":
+                        core_block = external.get("core_sensor")
+                        if isinstance(core_block, dict):
+                            core_block = {
+                                "interpretation": CHEAT_SHEET["thresholds"]["HeatInterpretation"]["core_sensor"],
+                                **core_block,
+                            }
+                        ordered["core_sensor"] = core_block
+                        if "heat_exposure_90d" in external:
+                            ordered["heat_exposure_90d"] = external.get("heat_exposure_90d")
+                semantic["performance_intelligence"]["external_load_context"] = ordered
+
+            # What the heat figures are (bike sensor / ride field), by source.
+            _heat_texts = CHEAT_SHEET["thresholds"]["HeatInterpretation"]
+            semantic["performance_intelligence"]["external_load_context"]["interpretation"] = (
+                _heat_texts.get(external.get("thermal_source") or "none", _heat_texts["none"])
+            )
+
             debug(
                 context,
                 f"[SEMANTIC] Injected external_load_context → "
@@ -6405,10 +6436,23 @@ def apply_report_type_contract(semantic: dict) -> dict:
             for k in keys:
                 ref.pop(k, None)
 
+    # ── CORE sensor render rules: only when the report carries the block,
+    # so a report without a CORE ride keeps its instructions unchanged.
+    extra_rules = []
+    external_ctx = (
+        (filtered.get("performance_intelligence") or {}).get("external_load_context")
+        if isinstance(filtered.get("performance_intelligence"), dict) else None
+    )
+    if isinstance(external_ctx, dict) and external_ctx.get("core_sensor") is not None:
+        extra_rules = list(
+            RENDERER_PROFILES.get(contract_key, {}).get("core_sensor_rules", [])
+        )
+
     # ── Renderer instructions (DATA ONLY)
     filtered["renderer_instructions"] = build_system_prompt_from_header(
         contract_key,
-        REPORT_HEADERS.get(report_type, {})
+        REPORT_HEADERS.get(report_type, {}),
+        extra_interpretation_rules=extra_rules
     )
 
     # ── Contract drift detection

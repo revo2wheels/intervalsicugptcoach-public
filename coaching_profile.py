@@ -399,6 +399,39 @@ PRUNE_RULES = {
 }
 
 
+# ==============================================================
+# CORE body temperature sensor: render rules
+# ==============================================================
+# Added to a report's interpretation rules only when its
+# performance_intelligence.external_load_context carries core_sensor
+# (semantic_json_builder.apply_report_type_contract), so a report without
+# a CORE ride keeps its renderer instructions unchanged.
+
+CORE_SENSOR_NO_ESTIMATES_RULE = (
+    "Heat Zones and the Heat Strain Index are CORE's measures, counted from the CORE sensor: "
+    "never convert them onto heat_load_index_7d, and never give a Heat Training Load, an adaptation percentage or a decay figure."
+)
+
+CORE_SENSOR_WEEKLY_RULES = [
+    "When performance_intelligence.external_load_context.core_sensor exists, add one line where external_load_context is shown, "
+    "from its fields only: \"CORE sensor: <heat_sessions_core> heat sessions (30 min or more in Heat Zone 3), <zone3_min> min in Zone 3, "
+    "highest Heat Strain Index <hsi_highest>; last heat session <days_since_last_heat_session> days ago.\" "
+    "Show '—' for a null value; when days_since_last_heat_session is null, leave out the last clause.",
+    "When core_sensor.rides_with_core is 0, the line is instead: \"CORE sensor: no CORE ride in the last 7 days; "
+    "last heat session <days_since_last_heat_session> days ago.\" (the last clause left out when it is null).",
+    CORE_SENSOR_NO_ESTIMATES_RULE,
+]
+
+CORE_SENSOR_SEASON_RULES = [
+    "When performance_intelligence.external_load_context.heat_exposure_90d exists, render it with external_load_context as one "
+    "compact row per item of heat_exposure_90d.weeks, oldest first: week_start, heat_sessions_core, zone3_min ('—' for a null value); "
+    "then one line, from its fields only: \"CORE sensor, last 13 weeks: <heat_sessions_core_total> heat sessions (30 min or more in Heat Zone 3), "
+    "<zone3_min_total> min in Zone 3; last heat session <days_since_last_heat_session> days ago.\" "
+    "When days_since_last_heat_session is null, leave out the last clause.",
+    CORE_SENSOR_NO_ESTIMATES_RULE,
+]
+
+
 RENDERER_PROFILES = {
 
     # ==============================================================
@@ -1684,6 +1717,11 @@ RENDERER_PROFILES = {
         }
     }
 }
+
+# CORE sensor rules, used only when the report carries the CORE block (see above).
+for _weekly_profile in ("weekly", "weekly_overview", "weekly_workflow"):
+    RENDERER_PROFILES[_weekly_profile]["core_sensor_rules"] = CORE_SENSOR_WEEKLY_RULES
+RENDERER_PROFILES["season"]["core_sensor_rules"] = CORE_SENSOR_SEASON_RULES
 
 
 REPORT_RESOLUTION = {

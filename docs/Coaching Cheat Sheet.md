@@ -204,6 +204,23 @@ Retired with FOxI, which its formula used. The engine never calculated it.
 
 ---
 
+### Heat: CORE body temperature sensor (`HeatCore`)
+
+A ride recorded with a CORE sensor carries a per-ride heat record (worked out by the connect worker from Intervals.icu's `core_temperature` and `heat_strain_index` streams, one reading = one second). The engine reads that ride on CORE's own scale (the `core_sensor` block); the CORE figures are never mapped onto the 0–2 heat load index. Every ride, with or without a CORE record, also keeps the heat load index rule exactly as before (one source per window: HeatTrainingLoad, else heat_strain_index, else device temperature 18 / 23 °C, hot ride in the last 72 h): both together. `external_load_context.interpretation` and `core_sensor.interpretation` say in one line what each part is (`HeatInterpretation`). Constants: `CHEAT_SHEET["thresholds"]["HeatCore"]`.
+
+| Item | Rule |
+|:--|:--|
+| **Heat Zones** (Heat Strain Index) | Zone 1 < 1 · Zone 2 1 to < 3 · Zone 3 3 to < 7 · Zone 4 ≥ 7 |
+| **CORE heat session** | 30 min (1,800 s) or more in Heat Zone 3 |
+| **Beyond CORE's limits** | Any second in Heat Zone 4, or any second at a core temperature of 39.0 °C or more |
+| **72 h rule** | A CORE heat session inside the limits in the last 72 h adds the readiness note only; the load/recovery state steps up only when CORE's limits were passed in the last 72 h |
+| **Heat-induced drift** | The same ride reached Heat Zone 3 or 4, started in the last 72 h, decoupling > 5 % |
+| **Dominant stressor** | `acute_heat` when CORE's limits were passed in the last 72 h (or the device-temperature rule holds); `heat` when a CORE heat session falls in the 7-day window (or the heat load index is moderate/high) |
+
+Counted facts only: minutes = round(seconds / 60); a figure no ride recorded stays null. No Heat Training Load, adaptation score or decay is estimated (those are CORE's own figures).
+
+---
+
 ### Age-Adjusted Load and Recovery Modifiers (Friel Reference)
 
 | Age | ATL Multiplier | ACWR Cap | Recovery Frequency | Notes |

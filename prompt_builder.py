@@ -3,10 +3,14 @@
 from coaching_profile import REPORT_CONTRACT, REPORT_RESOLUTION, RENDERER_PROFILES
 from textwrap import dedent
 
-def build_system_prompt_from_header(report_type: str, header: dict) -> str:
+def build_system_prompt_from_header(report_type: str, header: dict, extra_interpretation_rules=None) -> str:
     """
     Build deterministic renderer instructions for GPT based on the
     URF v5.1 report contract.
+
+    extra_interpretation_rules: rules added after the profile's own
+    interpretation rules, for data only some reports carry (e.g. the
+    CORE sensor block). None or empty leaves the instructions unchanged.
 
     This output is DATA ONLY and must be used as a system-role message
     by the caller.
@@ -44,6 +48,8 @@ def build_system_prompt_from_header(report_type: str, header: dict) -> str:
     tone_rules = global_profile.get("tone_rules", [])
 
     interpretation_rules = report_profile.get("interpretation_rules", [])
+    if extra_interpretation_rules:
+        interpretation_rules = list(interpretation_rules) + list(extra_interpretation_rules)
     allowed_enrichment = report_profile.get("allowed_enrichment", [])
 
     coaching_cfg = report_profile.get("coaching_sentences", {})

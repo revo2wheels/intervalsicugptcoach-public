@@ -186,6 +186,42 @@ CHEAT_SHEET["thresholds"] = {
         "productive_fatigue": [-30, -5],
         "overreached": [-999, -30]
     },
+    # === Heat: CORE body temperature sensor (per ride) ===
+    # Read from the ride's record that the connect worker puts on activity
+    # rows (montis_heat_* keys), worked out there from Intervals.icu's
+    # core_temperature and heat_strain_index streams (one reading = one
+    # second). A CORE ride is ALSO read on CORE's own scale (it keeps the heat
+    # load index rule as every ride does); its CORE figures are never mapped
+    # onto the 0-2 heat load index. Nothing is estimated: no Heat Training
+    # Load, adaptation score or decay (those are CORE's own figures).
+    #   Heat Zones by Heat Strain Index (CORE): Zone 1 < 1, Zone 2 1 to < 3,
+    #   Zone 3 3 to < 7, Zone 4 >= 7.
+    #   CORE heat session: 30 min or more in Heat Zone 3.
+    #   Beyond CORE's limits: any second in Heat Zone 4, or any second at a
+    #   core temperature of 39.0 °C or more.
+    #   Recency: the readiness note and the step-up look at the 72 h before
+    #   the report end.
+    "HeatCore": {
+        "hsi_zone_edges": (1.0, 3.0, 7.0),
+        "core_session_zone3_secs": 1800,
+        "limit_zone4_secs_above": 0,
+        "limit_core_c": 39.0,
+        "limit_core_secs_above": 0,
+        "recent_hours": 72,
+    },
+    # === Heat: the texts that tell a reader what the heat block holds ===
+    # external_load_context.interpretation is chosen by thermal_source;
+    # core_sensor.interpretation is added only with a CORE ride.
+    "HeatInterpretation": {
+        "ambient_temp": "Heat index and source: bike computer air temperature (hot conditions), not body temperature.",
+        "heat_training_load": "Heat index and source: the rides' HeatTrainingLoad field, not body temperature.",
+        "heat_strain": "Heat index and source: the rides' heat_strain_index field, not body temperature.",
+        "none": "No heat source read.",
+        "core_sensor": (
+            "CORE body temperature sensor. Heat Zones by Heat Strain Index: 1 (under 1) no effect, 2 (1-2.9) some, "
+            "3 (3-6.9) heat training, 4 (7+) too much. Heat session: 30+ min in Zone 3. Limits: no Zone 4, core under 39 °C."
+        ),
+    },
     # ================================================================
     # 🧠 SCIENTIFICALLY VALIDATED PHASE DETECTION (v17.4)
     # ================================================================
