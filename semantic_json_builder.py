@@ -2234,6 +2234,37 @@ def build_semantic_json(context):
     # -----------------------------------------------------
     sport_profiles = {}
 
+    # eFTP is Intervals.icu's own figure: the newest wellness day's sportInfo[].eftp per sport
+    # (the fitness chart's eFTP). The sport settings' power model FTP is a different figure
+    # (a fit to the last icu_mmp_days) and stays under mmp_model.ftp.
+    wellness_eftp = {}
+    try:
+        dfw_eftp = context.get("df_wellness")
+        info_col = next((c for c in getattr(dfw_eftp, "columns", []) if str(c).lower() == "sportinfo"), None)
+        if dfw_eftp is not None and not getattr(dfw_eftp, "empty", True) and info_col:
+            day_col = "date" if "date" in dfw_eftp.columns else ("id" if "id" in dfw_eftp.columns else None)
+            rows = dfw_eftp.sort_values(day_col) if day_col else dfw_eftp
+            for infos in reversed(list(rows[info_col])):
+                if isinstance(infos, str):
+                    try:
+                        infos = json.loads(infos)
+                    except Exception:
+                        infos = None
+                if not isinstance(infos, (list, tuple)):
+                    continue
+                for info in infos:
+                    if not isinstance(info, dict):
+                        continue
+                    info_group = match_group(info.get("type"))
+                    value = info.get("eftp")
+                    if info_group and isinstance(value, (int, float)) and value > 0:
+                        wellness_eftp.setdefault(info_group.lower(), int(round(value)))
+                if wellness_eftp:
+                    break
+    except Exception as e:
+        debug(context, f"[PROFILE] wellness eFTP not read: {e}")
+    debug(context, f"[PROFILE] eFTP from wellness sportInfo: {wellness_eftp}")
+
     for s in sports:
         if not isinstance(s, dict):
             continue
@@ -2258,7 +2289,7 @@ def build_semantic_json(context):
             # Core physiology
             # -----------------------------
             "ftp": s.get("ftp"),
-            "eftp": mmp_model.get("ftp"),
+            "eftp": wellness_eftp.get(key),
             "w_prime": s.get("w_prime"),
             "p_max": s.get("p_max"),
             "lthr": s.get("lthr"),
