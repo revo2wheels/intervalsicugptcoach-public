@@ -4014,8 +4014,12 @@ def build_semantic_json(context):
 
             # What the heat figures are (bike sensor / ride field), by source.
             _heat_texts = CHEAT_SHEET["thresholds"]["HeatInterpretation"]
+            _heat_source = external.get("thermal_source") or "none"
+            # No heat index source, but CORE rides in the report: say so, not "No heat source read."
+            if _heat_source == "none" and isinstance(external.get("core_sensor"), dict):
+                _heat_source = "none_core_read"
             semantic["performance_intelligence"]["external_load_context"]["interpretation"] = (
-                _heat_texts.get(external.get("thermal_source") or "none", _heat_texts["none"])
+                _heat_texts.get(_heat_source, _heat_texts["none"])
             )
 
             debug(

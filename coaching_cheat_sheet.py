@@ -217,6 +217,7 @@ CHEAT_SHEET["thresholds"] = {
         "heat_training_load": "Heat index and source: the rides' HeatTrainingLoad field, not body temperature.",
         "heat_strain": "Heat index and source: the rides' heat_strain_index field, not body temperature.",
         "none": "No heat source read.",
+        "none_core_read": "No heat index source read (no heat field or air temperature on the rides). CORE sensor rides: see core_sensor.",
         "core_sensor": (
             "CORE body temperature sensor. Heat Zones by Heat Strain Index: 1 (under 1) no effect, 2 (1-2.9) some, "
             "3 (3-6.9) heat training, 4 (7+) too much. Heat session: 30+ min in Zone 3. Limits: no Zone 4, core under 39 °C."
