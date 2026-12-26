@@ -21,6 +21,28 @@ def _normalise_icu_intensity(values):
     return intensity.where(intensity <= 10, intensity / 100.0)
 
 
+def _hrv_device_in_intervals(context):
+    """
+    The device the athlete chose for HRV in Intervals.icu: the connected device whose <device>_wellness_keys
+    list holds "hrv" (Settings, the items ticked for that device). None when no list holds it.
+    """
+    if not isinstance(context, dict):
+        return None
+    for key in ("athlete_raw", "athlete", "athleteProfile"):
+        athlete = context.get(key)
+        if not isinstance(athlete, dict):
+            continue
+        for device in ("oura", "whoop", "google", "polar"):
+            keys = athlete.get(f"{device}_wellness_keys")
+            if (isinstance(keys, list) and "hrv" in keys and athlete.get(f"{device}_scope")
+                    and athlete.get(f"{device}_download_wellness") is not False):
+                return device
+        garmin_keys = athlete.get("icu_garmin_wellness_keys")
+        if isinstance(garmin_keys, list) and "hrv" in garmin_keys:
+            return "garmin"
+    return None
+
+
 def normalise_hrv(df_well, context=None):
     """
     Tier-2 HRV Normalisation — vendor-agnostic harmonisation across Garmin, Whoop, Oura, etc.
@@ -85,9 +107,12 @@ def normalise_hrv(df_well, context=None):
             debug(context, f"[T2-HRV] HRV normalisation failed for {col}: {e}")
 
     # --- Final safety check for Garmin default ---
+    # Intervals.icu's own hrv item: named after the device the athlete chose for it there, else Garmin as before
     if df_well["hrv"].notna().any() and not context.get("hrv_source"):
-        context["hrv_source"] = "garmin"
-        debug(context, "[T2-HRV] Defaulted HRV source to Garmin (detected native HRV data).")
+        chosen = _hrv_device_in_intervals(context)
+        context["hrv_source"] = chosen or "garmin"
+        debug(context, f"[T2-HRV] HRV source for Intervals.icu's own hrv item: {context['hrv_source']} "
+                       f"({'chosen in Intervals.icu' if chosen else 'no device list holds hrv, Garmin as before'}).")
 
     # --- Preserve known source; do not overwrite ---
     if not context.get("hrv_source"):
