@@ -401,6 +401,36 @@ def _build_fatigue_resistance(
             "retention_percent": retention_percent,
         }
 
+        # Intervals.icu's own FFT_CURVES model of the curve after this
+        # kJ step, as it gives it: CP and W'. No Pmax: Intervals.icu does
+        # not rework it per step. Left out when the step has no model;
+        # nothing is worked out in its place. Not read by the summary.
+        step_model = curve.get("models") or {}
+        fresh_model = data.get("models") or {}
+        step_power_model = {
+            key: step_model.get(key)
+            for key in ("cp", "w_prime")
+            if _is_number(step_model.get(key))
+        }
+
+        if step_power_model:
+            threshold_result["power_model"] = {
+                "source": step_model.get("source") or "FFT_CURVES",
+                **step_power_model,
+            }
+
+            model_retention_percent = {
+                key: round(value / fresh_model[key] * 100, 1)
+                for key, value in step_power_model.items()
+                if _is_number(fresh_model.get(key))
+                and fresh_model[key] > 0
+            }
+
+            if model_retention_percent:
+                threshold_result[
+                    "model_retention_percent"
+                ] = model_retention_percent
+
         if previous_retention_percent:
             threshold_result[
                 "previous_retention_percent"
