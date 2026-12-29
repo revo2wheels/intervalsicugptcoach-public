@@ -2238,6 +2238,11 @@ def build_semantic_json(context):
     # (the fitness chart's eFTP). The sport settings' power model FTP is a different figure
     # (a fit to the last icu_mmp_days) and stays under mmp_model.ftp.
     wellness_eftp = {}
+    # eW' and ePmax come with it, from the same day's entry: Intervals.icu's rolling estimates
+    # (updated with eFTP, decaying slowly like it). The sport settings' power model W' and Pmax
+    # are different figures and stay under mmp_model.
+    wellness_ew_prime = {}
+    wellness_epmax = {}
     try:
         dfw_eftp = context.get("df_wellness")
         info_col = next((c for c in getattr(dfw_eftp, "columns", []) if str(c).lower() == "sportinfo"), None)
@@ -2258,6 +2263,11 @@ def build_semantic_json(context):
                     info_group = match_group(info.get("type"))
                     value = info.get("eftp")
                     if info_group and isinstance(value, (int, float)) and value > 0:
+                        if info_group.lower() not in wellness_eftp:
+                            for src_key, target in (("wPrime", wellness_ew_prime), ("pMax", wellness_epmax)):
+                                est = info.get(src_key)
+                                if isinstance(est, (int, float)) and not isinstance(est, bool) and est > 0:
+                                    target[info_group.lower()] = int(round(est))
                         wellness_eftp.setdefault(info_group.lower(), int(round(value)))
                 if wellness_eftp:
                     break
@@ -2290,6 +2300,8 @@ def build_semantic_json(context):
             # -----------------------------
             "ftp": s.get("ftp"),
             "eftp": wellness_eftp.get(key),
+            "ew_prime": wellness_ew_prime.get(key),
+            "epmax": wellness_epmax.get(key),
             "w_prime": s.get("w_prime"),
             "p_max": s.get("p_max"),
             "lthr": s.get("lthr"),
